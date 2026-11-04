@@ -1,0 +1,72 @@
+#include "DM_TimerNodes.hpp"
+#include "Rtutil.hpp"
+
+#include <pthread.h>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <thread>
+
+DM_Watch_Dog_TimerNode::DM_Watch_Dog_TimerNode(const DmArray &dms)
+    : Node("DM_Watch_Dog_TimerNode"), dms_(dms)
+{
+    th_ = std::thread([this] { loop(); });
+}
+
+DM_Watch_Dog_TimerNode::~DM_Watch_Dog_TimerNode()
+{
+    running_.store(false);
+    if (th_.joinable())
+        th_.join();
+}
+
+void DM_Watch_Dog_TimerNode::loop()
+{
+    pthread_setname_np(pthread_self(), "dm_wdog");
+    thread_to_rt(10, 1);
+
+    constexpr auto period = std::chrono::milliseconds(200);
+
+    auto next = std::chrono::steady_clock::now();
+
+    while (running_.load(std::memory_order_acquire))
+    {
+        next += period;
+        std::this_thread::sleep_until(next);
+
+        bool all_ok = true;
+
+        for (const auto &dm : dms_)
+        {
+            if (!dm)
+            {
+                all_ok = false;
+                continue;
+            }
+
+            if (dm->watch_dog() == DM_ERROR)   // 喂狗超时 → 通讯丢失
+                all_ok = false;
+
+            if (dm->ERR != 1)                  // 0 = 未使能；其它 = 故障码
+                all_ok = false;
+        }
+
+        // 只在"全部正常"状态翻转时动作
+        if (all_ok == cal_en_last_)
+            continue;
+
+        cal_en_last_ = all_ok;
+
+        if (all_ok)
+        {
+            g_arm.Cal_En.store(true, std::memory_order_release);
+            RCLCPP_INFO(get_logger(), "机械臂通讯正常 → 重力补偿使能");
+        }
+        else
+        {
+            g_arm.Cal_En.store(false, std::memory_order_release);
+            g_arm_torque.zero();
+            RCLCPP_WARN(get_logger(), "有电机异常 → 停止计算并清零力矩");
+        }
+    }
+}

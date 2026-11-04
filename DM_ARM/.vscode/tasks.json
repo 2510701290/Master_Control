@@ -1,0 +1,49 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build",
+      "detail": "./build.sh —— 增量编译（Release，优先 ninja）",
+      "type": "shell",
+      "command": "./build.sh",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "build: clean",
+      "detail": "./build.sh --clean —— 删掉 build/ 重编",
+      "type": "shell",
+      "command": "./build.sh --clean",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "build: debug",
+      "detail": "./build.sh --debug",
+      "type": "shell",
+      "command": "./build.sh --debug",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "run",
+      "detail": "./run.sh —— source ROS + 必要时 sudo 启动 build/main",
+      "type": "shell",
+      "command": "./run.sh",
+      "options": { "cwd": "${workspaceFolder}" },
+      "dependsOn": ["build"],
+      "group": { "kind": "test", "isDefault": true },
+      "presentation": { "reveal": "always", "panel": "dedicated", "focus": true }
+    },
+    {
+      "label": "check env",
+      "detail": "./run.sh --check —— 只看 ROS / can0 / can1 / 权限",
+      "type": "shell",
+      "command": "./run.sh --check",
+      "options": { "cwd": "${workspaceFolder}" }
+    }
+  ]
+}

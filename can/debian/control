@@ -1,0 +1,13 @@
+Source: roboparty-motors
+Section: libs
+Priority: optional
+Maintainer: RoboParty <2321901849@qq.com>
+Build-Depends: debhelper-compat (= 12), cmake, pkg-config,
+               libspdlog-dev, libfmt-dev, libboost-system-dev
+
+Package: roboparty-motors
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, roboparty-base (>= 1.0.0)
+Description: A_Master_Control_2 CAN/CAN-FD transport layer
+ Motor driver with DM, EVO, LRO, RP and XYN motor support (CAN protocol).
+ Provides static libraries, headers and Python bindings.
