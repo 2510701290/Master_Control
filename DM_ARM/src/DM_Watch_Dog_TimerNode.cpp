@@ -22,8 +22,8 @@ DM_Watch_Dog_TimerNode::~DM_Watch_Dog_TimerNode()
 
 void DM_Watch_Dog_TimerNode::loop()
 {
-    pthread_setname_np(pthread_self(), "dm_wdog");
-    thread_to_rt(10, 1);
+    // pthread_setname_np(pthread_self(), "dm_wdog");
+    // thread_to_rt(10, 2);
 
     constexpr auto period = std::chrono::milliseconds(200);
 

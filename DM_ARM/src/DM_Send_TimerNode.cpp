@@ -1,7 +1,6 @@
 #include "DM_TimerNodes.hpp"
 #include "Rtutil.hpp"
 
-#include <pthread.h>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -22,33 +21,24 @@ DM_Send_TimerNode::~DM_Send_TimerNode()
 
 void DM_Send_TimerNode::sender_loop()
 {
-    pthread_setname_np(pthread_self(), "dm_tx_6k");
-    thread_to_rt(40, 2);
+    // 命名 + timerslack + 锁内存 + 调度策略/绑核（都在 Rtutil 里）
+    rtutil::setup_rt_thread("dm_tx_6k",
+                            40'000, 333'333,     // DL 预算（本机回退 FIFO，见 Rtutil 注释）
+                            /*fifo_prio=*/40, /*cpu=*/2);
 
-    constexpr auto period = std::chrono::nanoseconds(166'667);
+    // 6 kHz 节拍：166.666 us 一拍，提前 60 us 唤醒 + 自旋对齐
+    rtutil::PeriodicLoop tick(std::chrono::nanoseconds(166'666),
+                              std::chrono::microseconds(60),
+                              &g_tx_skip);
 
-    auto next = std::chrono::steady_clock::now();
     std::size_t i = 0;
 
     while (running_.load(std::memory_order_acquire))
     {
-        next += period;
-        std::this_thread::sleep_until(next);
-
-        // 落后超过一个周期就放弃追赶，直接对齐到当前时刻
-        // （否则 sleep_until 会连续返回，等于补发突发，正是要避免的）
-        const auto now = std::chrono::steady_clock::now();
-        if (now - next > period)
-        {
-            g_tx_skip.fetch_add(1, std::memory_order_relaxed);   // 只记次数
-            next = now;
-        }
-
-        if (dms_[i] && dms_[i]->DM_FD_MIT(0.0f, 0.0f, 0.0f, 0.0f,
+        tick.wait_next();
+        if (dms_[i] && dms_[i]->DM_FD_MIT(0.f, 0.f, 0.f, 0.f,
                                           g_arm_torque.get(i)) != DM_OK)
-        {
             fail_cnt_[i].fetch_add(1, std::memory_order_relaxed);
-        }
 
         if (++i >= dms_.size())
             i = 0;

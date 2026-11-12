@@ -32,7 +32,7 @@
       "label": "run",
       "detail": "./run.sh —— source ROS + 必要时 sudo 启动 build/main",
       "type": "shell",
-      "command": "./run.sh",
+      "command": "sudo ./run.sh",
       "options": { "cwd": "${workspaceFolder}" },
       "dependsOn": ["build"],
       "group": { "kind": "test", "isDefault": true },

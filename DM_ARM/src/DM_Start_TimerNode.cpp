@@ -21,8 +21,8 @@ DM_Start_TimerNode::~DM_Start_TimerNode()
 
 void DM_Start_TimerNode::loop()
 {
-    pthread_setname_np(pthread_self(), "dm_start");
-    thread_to_rt(20, 1);
+    // pthread_setname_np(pthread_self(), "dm_start");
+    // thread_to_rt(20, 2);
 
     constexpr auto period = std::chrono::milliseconds(200);
 

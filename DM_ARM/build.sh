@@ -7,16 +7,23 @@
 #   ./build.sh --can        强制重编 can 依赖库再编本项目
 #   ./build.sh -j 4         指定并行度（默认 nproc）
 #
+# 编译成功后会尝试恢复 build/main 的 file capabilities（重新链接会清空它们）：
+#   cap_net_admin,cap_net_raw,cap_sys_nice,cap_ipc_lock+ep
+#   · cap_net_admin/net_raw : 配置 CAN 接口 + 打开 raw socket
+#   · cap_sys_nice          : SCHED_FIFO / SCHED_DEADLINE（否则 EPERM）
+#   · cap_ipc_lock          : mlockall（否则 ENOMEM）
+# 需要免密 sudo；不想自动设置就 NO_SETCAP=1 ./build.sh
+#
 # 环境变量：
 #   ROS_SETUP=/opt/ros/humble/setup.bash   指定 ROS 环境脚本
 #   CAN_ROOT=/path/to/can                  指定 can 源码目录
 #                                          （不给就按 ../can → ../../can 自动找）
+#   NO_SETCAP=1                            跳过最后的 setcap 步骤
 set -euo pipefail
 
 # 项目根 = 本脚本所在目录：复制整个文件夹到别处也能直接 ./build.sh
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 cd "$ROOT"
-echo "==> 目录 : $ROOT"
 
 BUILD_TYPE=Release
 JOBS="$(nproc)"
@@ -30,11 +37,13 @@ while [[ $# -gt 0 ]]; do
         --can)     REBUILD_CAN=1 ;;
         -j)        JOBS="${2:?'-j 后面要跟并行度'}"; shift ;;
         -j*)       JOBS="${1#-j}" ;;
-        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)         echo "未知参数：$1（-h 看用法）" >&2; exit 2 ;;
     esac
     shift
 done
+
+echo "==> 目录 : $ROOT"
 
 # ── 1. ROS 2 环境：rclcpp 只能靠 source 才能被 find_package 找到 ──────────────
 if [[ -z "${AMENT_PREFIX_PATH:-}" ]]; then
@@ -95,6 +104,30 @@ fi
 
 echo "==> 编译 : -j$JOBS"
 cmake --build build --parallel "$JOBS"
+
+# ── 4. 恢复 file capabilities ────────────────────────────────────────────────
+# 重新链接会把 build/main 变成新文件，之前 setcap 设置的能力随之消失。
+# 丢了的症状：sched_setattr(SCHED_DEADLINE)/FIFO 报 EPERM、mlockall 报 ENOMEM。
+CAPS="cap_net_admin,cap_net_raw,cap_sys_nice,cap_ipc_lock+ep"
+BIN="$ROOT/build/main"
+
+if [[ -n "${NO_SETCAP:-}" ]]; then
+    echo "==> 权限 : 跳过（NO_SETCAP 已设置）"
+elif ! command -v setcap >/dev/null 2>&1; then
+    echo "==> 权限 : 跳过（没装 setcap，可 apt install libcap2-bin）"
+elif [[ ! -f "$BIN" ]]; then
+    echo "==> 权限 : 跳过（找不到 $BIN）"
+elif sudo -n setcap "$CAPS" "$BIN" 2>/dev/null; then
+    echo "==> 权限 : $(getcap "$BIN" 2>/dev/null || echo "$CAPS")"
+else
+    echo
+    echo "!! 设置 file capabilities 失败（sudo 需要密码或不可用），请手动执行一次："
+    echo "     sudo setcap $CAPS $BIN"
+    echo "   否则运行时会缺 CAP_SYS_NICE / CAP_IPC_LOCK："
+    echo "     · SCHED_FIFO / SCHED_DEADLINE -> EPERM"
+    echo "     · mlockall                    -> ENOMEM"
+    echo
+fi
 
 echo
 echo "==> 完成 : $ROOT/build/main"

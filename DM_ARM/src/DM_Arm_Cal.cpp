@@ -22,8 +22,8 @@ DM_Arm_Cal_Node::~DM_Arm_Cal_Node()
 
 void DM_Arm_Cal_Node::worker()
 {
-    pthread_setname_np(pthread_self(), "arm_cal");
-    thread_to_rt(30, 2);
+    // pthread_setname_np(pthread_self(), "arm_cal");
+    // thread_to_rt(30, 3);
     std::array<float, JOINT_NUM> snap{};
 
     while (running_.load(std::memory_order_acquire) && rclcpp::ok())

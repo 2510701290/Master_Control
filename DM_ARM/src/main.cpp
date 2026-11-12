@@ -54,7 +54,7 @@ const CanBusConfig can1_bus_cfg = {
 };
 
 const CanScheduleConfig can1_sch_cfg = {
-    .cpu = 1
+    .cpu = 2
 };
 
 void can1_rx_callback(const canfd_frame& f)
@@ -98,7 +98,7 @@ int main(int argc, char **argv)
     auto node2 = std::make_shared<DM_Start_TimerNode>(dms);
     auto node3 = std::make_shared<DM_Watch_Dog_TimerNode>(dms);
     auto node4 = std::make_shared<DM_Arm_Cal_Node>();
-    auto node5 = std::make_shared<Record_Node>(dms);
+    // auto node5 = std::make_shared<Record_Node>(dms);
 
 
     rclcpp::executors::MultiThreadedExecutor executor;
@@ -106,7 +106,7 @@ int main(int argc, char **argv)
     executor.add_node(node2);
     executor.add_node(node3);
     executor.add_node(node4);
-    executor.add_node(node5);
+    // executor.add_node(node5);
     executor.spin();
 
     // ★ 退出顺序：先摘回调，再由 bus1 析构 join 收帧线程，
