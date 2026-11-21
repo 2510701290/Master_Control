@@ -43,21 +43,43 @@ std::shared_ptr<MotorsSocketCANFD> bus0;
 std::shared_ptr<MotorsSocketCANFD> bus1;
 const CanBusConfig can0_bus_cfg = {
     .bitrate = 1000000,
-    .loopback = true
-};
-const CanBusConfig can1_bus_cfg = {
-    .bitrate = 1000000,
     .dbitrate = 5000000,
     .sample_point = 0.75,
     .dsample_point = 0.75,
     .loopback = false
 };
 
-const CanScheduleConfig can1_sch_cfg = {
-    .cpu = 2
+const CanBusConfig can1_bus_cfg = {
+    .bitrate = 1000000,
+    .loopback = true
 };
 
-void can1_rx_callback(const canfd_frame& f)
+// ★ can0 收 / 发 各占一颗独立物理核，不再共用超线程
+//   TX(dm_tx_6k) → cpu4（core 8），RX(canfd_rx) → cpu6（core 12），两颗都是 4.9GHz P 核。
+//   这样 RX 不会被 TX 的 60us 自旋通过 SMT 抢执行单元，也不再用优先级抢核。
+//   tx_mode = DIRECT → 库不创建 canfd_tx 线程，
+//   DM_Motor 的每条指令本来就走 tx_send_now()，那个 TX 线程从未被喂过帧，
+//   干掉的只是一条空转线程，发送路径不变。
+const CanScheduleConfig can0_sch_cfg = {
+    .wait_mode   = CanWaitMode::SELECT,   // 1ms 超时轮询，不忙等
+    .tx_mode     = CanTxMode::DIRECT,     // ★ 砍掉 canfd_tx 线程
+    .timeout_us  = 0,                     // 0 = 用库默认 FD_TIMEOUT_USEC(1000us)
+    .rx_cpu      = 6,                     // 独立物理核（core 12），与 TX 的 cpu4 互不相干
+    .rx_priority = 60                     // 分核后不再需要靠优先级抢核，保留 60 兜底
+};
+
+// 第二路总线（can1）= 1M 回环自测通道，单独占 1 个核（cpu2，core 4）。
+// ★ 故意不给 RT：rx_priority = 0 → 收帧线程保持 CFS，只用核做隔离，
+//   不参与实时调度；如果以后 can1 也要挂电机，再提到 60。
+[[maybe_unused]] const CanScheduleConfig can1_sch_cfg = {
+    .wait_mode   = CanWaitMode::SELECT,
+    .tx_mode     = CanTxMode::DIRECT,
+    .timeout_us  = 5000,                  // 回环 5ms 醒一次就够，省 CPU
+    .rx_cpu      = 2,                     // 独立一颗核（core 4），不与 can0 争
+    .rx_priority = 0                      // ★ 0 = 不切 SCHED_FIFO，走 CFS
+};
+
+void can0_rx_callback(const canfd_frame& f)
 {
     if (update_one_fd(0, dm_1, f)) return;
     if (update_one_fd(1, dm_2, f)) return;
@@ -69,18 +91,18 @@ void can1_rx_callback(const canfd_frame& f)
 int main(int argc, char **argv)
 {
     std::string err_msg;
-    if(!MotorsSocketCANFD::configure("can1", can1_bus_cfg, &err_msg))
+    if(!MotorsSocketCANFD::configure("can0", can0_bus_cfg, &err_msg))
         fprintf(stderr, "%s", err_msg.c_str());
 
-    bus1 = MotorsSocketCANFD::get("can1",can1_sch_cfg);
-    bus1->add_canfd_callback(can1_rx_callback);
+    bus0 = MotorsSocketCANFD::get("can0",can0_sch_cfg);
+    bus0->add_canfd_callback(can0_rx_callback);
 
-    dm_1 = std::make_shared<MOTOR_DM>(0x11, 0x01, bus1.get(), -PI, PI, -45.0f, 45.0f, -28.0f, 28.0f);
-    dm_2 = std::make_shared<MOTOR_DM>(0x12, 0x02, bus1.get(), -PI, PI, -45.0f, 45.0f, -120.0f, 120.0f);
-    dm_3 = std::make_shared<MOTOR_DM>(0x13, 0x03, bus1.get(), -PI, PI, -45.0f, 45.0f, -28.0f, 28.0f);
-    dm_4 = std::make_shared<MOTOR_DM>(0x14, 0x04, bus1.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
-    dm_5 = std::make_shared<MOTOR_DM>(0x15, 0x05, bus1.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
-    dm_6 = std::make_shared<MOTOR_DM>(0x16, 0x06, bus1.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
+    dm_1 = std::make_shared<MOTOR_DM>(0x11, 0x01, bus0.get(), -PI, PI, -45.0f, 45.0f, -28.0f, 28.0f);
+    dm_2 = std::make_shared<MOTOR_DM>(0x12, 0x02, bus0.get(), -PI, PI, -45.0f, 45.0f, -120.0f, 120.0f);
+    dm_3 = std::make_shared<MOTOR_DM>(0x13, 0x03, bus0.get(), -PI, PI, -45.0f, 45.0f, -28.0f, 28.0f);
+    dm_4 = std::make_shared<MOTOR_DM>(0x14, 0x04, bus0.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
+    dm_5 = std::make_shared<MOTOR_DM>(0x15, 0x05, bus0.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
+    dm_6 = std::make_shared<MOTOR_DM>(0x16, 0x06, bus0.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
 
     DmArray dms =
     {
@@ -109,10 +131,10 @@ int main(int argc, char **argv)
     // executor.add_node(node5);
     executor.spin();
 
-    // ★ 退出顺序：先摘回调，再由 bus1 析构 join 收帧线程，
+    // ★ 退出顺序：先摘回调，再由 bus 析构 join 收帧线程，
     //   最后才是全局 dm_* 的静态析构（否则收帧线程会解引用已释放的 dm）
-    bus1->clear_canfd_callbacks();
+    bus0->clear_canfd_callbacks();
     rclcpp::shutdown();
-    bus1.reset();
+    bus0.reset();
     return 0;
 }

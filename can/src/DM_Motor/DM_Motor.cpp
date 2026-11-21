@@ -45,7 +45,7 @@ DM_Status MOTOR_DM::DM_FD_Start() // 进入电机  发送指令
     canfd_frame frame = {};
     frame.can_id = this->TX_ID;
     frame.len = 8;
-    frame.flags = CANFD_FDF;   // FD 帧格式位，缺了内核会按经典帧发
+    frame.flags = CANFD_BRS | CANFD_FDF;   // ★ BRS：数据段切到 dbitrate(5M)，缺 FDF 会按经典帧发
     frame.data[0] = 0xFF;
     frame.data[1] = 0xFF;
     frame.data[2] = 0xFF;
@@ -88,7 +88,7 @@ DM_Status MOTOR_DM::DM_FD_End() // 退出电机   发送指令
     canfd_frame frame = {};
     frame.can_id = this->TX_ID;
     frame.len = 8;
-    frame.flags = CANFD_FDF;   // FD 帧格式位，缺了内核会按经典帧发
+    frame.flags = CANFD_BRS | CANFD_FDF;   // ★ BRS：数据段切到 dbitrate(5M)，缺 FDF 会按经典帧发
     frame.data[0] = 0xFF;
     frame.data[1] = 0xFF;
     frame.data[2] = 0xFF;
@@ -131,7 +131,7 @@ DM_Status MOTOR_DM::DM_FD_Clear_Err() // 清除错误   发送指令
     canfd_frame frame = {};
     frame.can_id = this->TX_ID;
     frame.len = 8;
-    frame.flags = CANFD_FDF;   // FD 帧格式位，缺了内核会按经典帧发
+    frame.flags = CANFD_BRS | CANFD_FDF;   // ★ BRS：数据段切到 dbitrate(5M)，缺 FDF 会按经典帧发
     frame.data[0] = 0xFF;
     frame.data[1] = 0xFF;
     frame.data[2] = 0xFF;
@@ -174,7 +174,7 @@ DM_Status MOTOR_DM::DM_FD_Savezero() // 保存位置零点   发送指令
     canfd_frame frame = {};
     frame.can_id = this->TX_ID;
     frame.len = 8;
-    frame.flags = CANFD_FDF;   // FD 帧格式位，缺了内核会按经典帧发
+    frame.flags = CANFD_BRS | CANFD_FDF;   // ★ BRS：数据段切到 dbitrate(5M)，缺 FDF 会按经典帧发
     frame.data[0] = 0xFF;
     frame.data[1] = 0xFF;
     frame.data[2] = 0xFF;
@@ -283,7 +283,7 @@ DM_Status MOTOR_DM::DM_FD_MIT(float _pos, float _vel, float _KP, float _KD, floa
         canfd_frame frame = {};
         frame.can_id = this->TX_ID;
         frame.len = 8;
-        frame.flags = CANFD_FDF;   // FD 帧格式位，缺了内核会按经典帧发
+        frame.flags = CANFD_BRS | CANFD_FDF;   // ★ BRS：数据段切到 dbitrate(5M)，缺 FDF 会按经典帧发
         frame.data[0] = (pos_tmp >> 8);
         frame.data[1] = pos_tmp;
         frame.data[2] = (vel_tmp >> 4);

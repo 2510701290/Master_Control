@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdio>
 #include <thread>
 
 DM_Watch_Dog_TimerNode::DM_Watch_Dog_TimerNode(const DmArray &dms)
@@ -66,7 +67,31 @@ void DM_Watch_Dog_TimerNode::loop()
         {
             g_arm.Cal_En.store(false, std::memory_order_release);
             g_arm_torque.zero();
-            RCLCPP_WARN(get_logger(), "有电机异常 → 停止计算并清零力矩");
+
+            // ★ 定位到具体哪台、什么原因：
+            //   dog 到 5/5 → 连续 1 秒没收到反馈帧（丢帧/断线）
+            //   dog < 5 但 ERR != 1 → 帧在来，但电机自己报了错/掉使能
+            char detail[256];
+            int  n = 0;
+            detail[0] = '\0';
+            for (std::size_t k = 0; k < dms_.size(); ++k)
+            {
+                const auto &dm = dms_[k];
+                if (!dm)
+                {
+                    n += std::snprintf(detail + n, sizeof(detail) - n, "dm%zu(null) ", k + 1);
+                    continue;
+                }
+                if (dm->ERR == 1 && dm->watch_dog_cnt < dm->watch_dog_timeout)
+                    continue;   // 这台正常，不打
+                n += std::snprintf(detail + n, sizeof(detail) - n,
+                                   "dm%zu(ERR=%d,dog=%u/%u) ",
+                                   k + 1, dm->ERR,
+                                   dm->watch_dog_cnt, dm->watch_dog_timeout);
+                if (n >= static_cast<int>(sizeof(detail)) - 48)
+                    break;      // 缓冲区快满，别越界
+            }
+            RCLCPP_WARN(get_logger(), "有电机异常 → 停止计算并清零力矩 | %s", detail);
         }
     }
 }
