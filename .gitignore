@@ -4,3 +4,4 @@ external
 .vscode/compile_commands.json
 .vscode/extensions.json
 A_Model/
+log/
