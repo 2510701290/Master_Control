@@ -3,6 +3,7 @@
 
 #include "protocol/can.hpp"
 #include "DM_Motor/DM_Motor.hpp"
+#include "Key.hpp"
 
 #include <linux/can.h>
 #include <atomic>
@@ -28,14 +29,12 @@ static std::shared_ptr<MOTOR_DM> dm_6;
 static std::atomic<bool>          g_stop{false};
 static std::atomic<bool>          get_frame{false};
 
-static bool update_one_fd(std::size_t idx, const std::shared_ptr<MOTOR_DM>& dm, const canfd_frame& f)
+static bool update_one_fd([[maybe_unused]] std::size_t idx, const std::shared_ptr<MOTOR_DM>& dm, const canfd_frame& f)
 {
     // DM_update 内部会校验 can_id 是否等于这台电机的 RX_ID，不匹配返回 DM_ERROR
     if (!dm || dm->DM_update(f) != DM_OK)
         return false;
 
-    dm->update_PI_mang_inf_basic_zeromang();
-    g_arm.set(idx, dm->mang_inf);
     return true;
 }
 
@@ -81,12 +80,42 @@ const CanScheduleConfig can0_sch_cfg = {
 
 void can0_rx_callback(const canfd_frame& f)
 {
-    if (update_one_fd(0, dm_1, f)) return;
-    if (update_one_fd(1, dm_2, f)) return;
-    if (update_one_fd(2, dm_3, f)) return;
-    if (update_one_fd(3, dm_4, f)) return;
-    if (update_one_fd(4, dm_5, f)) return;
-    update_one_fd(5, dm_6, f);
+    static float fk_reset_angle[5] = {0.0000f, 1.5651f,-0.4566f, 0.0000f, 0.0449175835f};
+    if (update_one_fd(0, dm_1, f)) 
+    {
+        g_arm.set(0, (dm_1->mang_inf - fk_reset_angle[0]) );
+        // dm_1->update_Bi_PI_mang_inf_basic_zeromang();
+        return;
+    }
+    if (update_one_fd(1, dm_2, f))
+    {
+        g_arm.set(1,-(dm_2->mang_inf - fk_reset_angle[1]) );
+        // dm_2->update_Bi_PI_mang_inf_basic_zeromang();
+        return;
+    }
+    if (update_one_fd(2, dm_3, f))
+    {
+        g_arm.set(2, (dm_3->mang_inf - fk_reset_angle[2]) / 1.5f );
+        // dm_3->update_Bi_PI_mang_inf_basic_zeromang();
+        return;
+    }
+    if (update_one_fd(3, dm_4, f))
+    {
+        g_arm.set(3, (dm_4->mang_inf - fk_reset_angle[3]) );
+        // dm_4->update_Bi_PI_mang_inf_basic_zeromang();
+        return;
+    }
+    if (update_one_fd(4, dm_5, f))
+    {
+        g_arm.set(4, (dm_5->mang_inf - fk_reset_angle[4]) );
+        // dm_5->update_Bi_PI_mang_inf_basic_zeromang();
+        return;
+    }
+    if(update_one_fd(5, dm_6, f))
+    {
+        g_arm.set(5, dm_6->mang_inf );
+        // dm_6->update_Bi_PI_mang_inf_basic_zeromang();
+    }
 }
 int main(int argc, char **argv)
 {
@@ -120,7 +149,8 @@ int main(int argc, char **argv)
     auto node2 = std::make_shared<DM_Start_TimerNode>(dms);
     auto node3 = std::make_shared<DM_Watch_Dog_TimerNode>(dms);
     auto node4 = std::make_shared<DM_Arm_Cal_Node>();
-    // auto node5 = std::make_shared<Record_Node>(dms);
+    auto node5 = std::make_shared<Key_TimerNode>();
+    // auto node6 = std::make_shared<Record_Node>(dms);
 
 
     rclcpp::executors::MultiThreadedExecutor executor;
@@ -128,7 +158,8 @@ int main(int argc, char **argv)
     executor.add_node(node2);
     executor.add_node(node3);
     executor.add_node(node4);
-    // executor.add_node(node5);
+    executor.add_node(node5);
+    // executor.add_node(node6);
     executor.spin();
 
     // ★ 退出顺序：先摘回调，再由 bus 析构 join 收帧线程，

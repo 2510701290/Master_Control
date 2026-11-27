@@ -388,6 +388,28 @@ void MOTOR_DM::update_PI_mang_inf_basic_zeromang(void)
     this->mang_inf = this->nsqd_8PI_Cnt_mang + this->mang;
     this->Last_mang = this->mang;
 }
+
+void MOTOR_DM::update_Bi_PI_mang_inf_basic_zeromang(float min,float max)
+{
+    if (this->first == 0)
+    {
+        this->Last_mang = this->mang;
+        this->first = 1;
+    }
+
+    if (mang < min)
+    {
+        this->nsqd_8PI_Cnt_mang += 2 * PI;
+        this->motor_number++;
+    }
+    else if (mang > max)
+    {
+        this->nsqd_8PI_Cnt_mang -= 2 * PI;
+        this->motor_number--;
+    }
+    this->mang_inf = this->nsqd_8PI_Cnt_mang + this->mang;
+    this->Last_mang = this->mang;
+}
 void MOTOR_DM::update_4PI_mang_inf_basic_zeromang(void)
 {
     if (this->first == 0)

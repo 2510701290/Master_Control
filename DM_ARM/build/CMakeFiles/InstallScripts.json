@@ -1,7 +1,7 @@
 {
 	"InstallScripts" : 
 	[
-		"/home/rm/Desktop/Master_Control/DM_ARM/build/cmake_install.cmake"
+		"/home/hjq/Master_Control/DM_ARM/build/cmake_install.cmake"
 	],
 	"Parallel" : false
 }

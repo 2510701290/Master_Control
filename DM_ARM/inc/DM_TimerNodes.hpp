@@ -28,6 +28,8 @@ struct ArmState
 {
     // 计算使能
     std::atomic<bool> Cal_En{false};
+    std::atomic<bool> G_En{false};
+    std::array<bool, JOINT_NUM> Cal_ID_En{};
 
     // 零点
     inline static constexpr std::array<float, JOINT_NUM> zero_{

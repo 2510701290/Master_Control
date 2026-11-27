@@ -60,17 +60,13 @@ void DM_Watch_Dog_TimerNode::loop()
 
         if (all_ok)
         {
-            g_arm.Cal_En.store(true, std::memory_order_release);
-            RCLCPP_INFO(get_logger(), "机械臂通讯正常 → 重力补偿使能");
+            g_arm.G_En.store(true, std::memory_order_release);
+            RCLCPP_INFO(get_logger(), "机械臂通讯正常");
         }
         else
         {
-            g_arm.Cal_En.store(false, std::memory_order_release);
-            g_arm_torque.zero();
-
-            // ★ 定位到具体哪台、什么原因：
-            //   dog 到 5/5 → 连续 1 秒没收到反馈帧（丢帧/断线）
-            //   dog < 5 但 ERR != 1 → 帧在来，但电机自己报了错/掉使能
+            g_arm.G_En.store(false, std::memory_order_release);
+            
             char detail[256];
             int  n = 0;
             detail[0] = '\0';

@@ -70,13 +70,14 @@ class MOTOR_DM
 		DM_Status DM_FD_MIT(float _pos, float _vel, float _KP, float _KD, float _torq);
     DM_Status DM_POS(float _pos, float _vel);
     DM_Status DM_VEL(float _vel);
-    void update_4PI_mang_inf_basic_zeromang(void); // 不改变0点的过圈检测
-		void update_PI_mang_inf_basic_zeromang(void);  // 不改变0点的过圈检测
-    DM_Status DM_update(void);             // 解包 rx_frame / rxfd_frame 里最近一帧
-    DM_Status DM_update(const can_frame &frame);   // 直接解包回调收到的经典 CAN 帧
-    DM_Status DM_update(const canfd_frame &frame); // 直接解包回调收到的 CAN FD 帧
-    DM_Status watch_dog(void);                  // 周期调用；超时把 ERR 置为 0x0D
-    void run_dog(void);                    // 收到有效反馈时喂狗，计数清零
+    void update_4PI_mang_inf_basic_zeromang(void);                   // 不改变0点的过圈检测
+		void update_PI_mang_inf_basic_zeromang(void);                    // 不改变0点的过圈检测
+    void update_Bi_PI_mang_inf_basic_zeromang(float min,float max);  // 机械臂专用过圈检测
+    DM_Status DM_update(void);                                       // 解包 rx_frame / rxfd_frame 里最近一帧
+    DM_Status DM_update(const can_frame &frame);                     // 直接解包回调收到的经典 CAN 帧
+    DM_Status DM_update(const canfd_frame &frame);                   // 直接解包回调收到的 CAN FD 帧
+    DM_Status watch_dog(void);                                       // 周期调用；超时把 ERR 置为 0x0D
+    void run_dog(void);                                              // 收到有效反馈时喂狗，计数清零
 
 		// 一条总线只有一个接收回调，同一根总线上的电机要一次性交给 attach()，
 		// 回调收到帧后按 RX_ID 直接调用 DM_update(frame)。

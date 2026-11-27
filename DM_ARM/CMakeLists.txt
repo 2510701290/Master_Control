@@ -150,9 +150,13 @@ find_package(Threads REQUIRED)
 find_package(spdlog REQUIRED)
 find_package(fmt REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(pinocchio REQUIRED)
 if(POLICY CMP0167)
     cmake_policy(SET CMP0167 NEW)   # Boost 1.70+ 的 BoostConfig 新查找方式
 endif()
+# BoostConfig 默认 Boost_USE_DEBUG_RUNTIME=ON，在 Linux 上会拿 “release runtime”
+# 的 .so 去匹配 debug runtime 变体，直接判 not found。这里关掉。
+set(Boost_USE_DEBUG_RUNTIME OFF)
 find_package(Boost COMPONENTS system REQUIRED)
 
 # ── 五、源文件：src/*.cpp 全自动收集 ─────────────────────────────────────────
@@ -185,7 +189,8 @@ target_link_libraries(main PRIVATE
     spdlog::spdlog
     fmt::fmt
     Boost::system
-    Threads::Threads)
+    Threads::Threads
+    pinocchio::pinocchio)
 
 if(DM_ARM_WARNINGS)
     target_compile_options(main PRIVATE -Wall -Wextra)
