@@ -1,7 +1,11 @@
-.venv/
-external
-**/build*/
-.vscode/compile_commands.json
-.vscode/extensions.json
-A_Model/
-log/
+
+# 任意层级的 build* 目录
+build*/
+
+# 根目录 .vscode 下指定文件
+# /.vscode/compile_commands.json
+# /.vscode/extensions.json
+
+
+/A_Model/
+/log/
