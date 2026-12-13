@@ -83,3 +83,4 @@ g++ -O2 -std=c++17 -I inc src/GravityComp.cpp tools/gravity_pose.cpp -o /tmp/gra
 - 说"关节角"时指 **URDF/DH 的关节角**，不是电机编码器角；电机角要先过 `fk_reset_angle` 和 J3 的 1.5 传动比才是关节角。
 - 说"台大"指台湾大学那套 DH 建模零位，是他们实验室的标准。
 - 说"重补"= 重力补偿；说"前馈"= 完整动力学前馈（含科氏力/惯性力）。
+
