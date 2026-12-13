@@ -29,33 +29,39 @@ struct ArmState
     // 计算使能
     std::atomic<bool> Cal_En{false};
     std::atomic<bool> G_En{false};
-    std::array<bool, JOINT_NUM> Cal_ID_En{};
-
-    // 零点
-    inline static constexpr std::array<float, JOINT_NUM> zero_{
-        0.0000f, 1.5651f, -0.4566f, 0.0000f, 0.0000f, 0.0000f};
-    void set(std::size_t i, float p)
+    std::array<std::atomic<bool>, JOINT_NUM> Cal_ID_En;
+    void set(std::size_t i, float p, float v)
     {
         if (i >= JOINT_NUM)                 // 防御：下标越界直接丢弃
             return;
         {
             std::lock_guard<std::mutex> lk(mtx_);
-            pos_[i]  = p - zero_[i];
+            pos_[i]  = p;
+            vel_[i]  = v;
             valid_  |= static_cast<uint8_t>(1u << i);
             EN_Motor  |= static_cast<uint8_t>(1u << i);   // 标记"这批里哪台有更新"
         }
         cv_.notify_one();          // 放锁之后再通知，避免被唤醒的线程立刻又阻塞
     }
 
-    // 消费线程：阻塞到 EN_Motor 非 0，返回本次更新的电机掩码 + 全量快照
-    uint8_t wait(std::array<float, JOINT_NUM>& snapshot)
+    // 消费线程：阻塞到 EN_Motor 非 0，返回本次更新的电机掩码 + 位置/速度全量快照
+    uint8_t wait(std::array<float, JOINT_NUM>& pos, std::array<float, JOINT_NUM>& vel)
     {
         std::unique_lock<std::mutex> lk(mtx_);
         cv_.wait(lk, [this] { return EN_Motor != 0 || stop_; });
         const uint8_t mask = EN_Motor;
         EN_Motor = 0;                 // 消费掉，下次再等新的
-        snapshot = pos_;            // 锁内拷 24 字节，纳秒级
+        pos = pos_;                   // 锁内拷 48 字节，纳秒级
+        vel = vel_;
         return mask;
+    }
+
+    // 非阻塞读全量位置/速度快照（固定节拍的动力学补偿用，不等待更新）
+    void snapshot(std::array<float, JOINT_NUM>& pos, std::array<float, JOINT_NUM>& vel)
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        pos = pos_;
+        vel = vel_;
     }
 
     void stop()
@@ -69,6 +75,7 @@ struct ArmState
 
 private:
     std::array<float, JOINT_NUM> pos_{};
+    std::array<float, JOINT_NUM> vel_{};
     uint8_t valid_ = 0;
     uint8_t EN_Motor = 0;
     bool    stop_  = false;

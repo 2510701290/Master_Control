@@ -38,14 +38,8 @@ void DM_Send_TimerNode::sender_loop()
 
     std::size_t i = 0;
 
-    // ★ 每秒打一次发送状态（调试用）
-    //   fail : DM_FD_MIT 返回非 DM_OK 的次数（含"电机没使能所以压根没发"）
-    //   werr : MOTOR_DM 内部 write() 失败累计（tx_send_now 返回 < 0）
-    //   err  : 电机反馈的错误码，1 = 正常；0 = 还没使能/没收到反馈
-    //   三者一起看才能分清：是没使能(err!=1)、还是真的发不出去(werr涨)。
-    //   注意这行 fprintf 本身会带来几十 us 抖动，只适合调试期；
-    //   稳定运行后建议改成"数值变化时才打"或直接去掉。
-    auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    // const auto now = std::chrono::steady_clock::now();
+    // auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(5);
 
     while (running_.load(std::memory_order_acquire))
     {
@@ -57,29 +51,30 @@ void DM_Send_TimerNode::sender_loop()
         if (++i >= dms_.size())
             i = 0;
 
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= next_report)
-        {
-            next_report = now + std::chrono::seconds(1);
-            std::fprintf(stderr,
-                         "[tx] fail=%u %u %u %u %u %u  "
-                         "werr=%u %u %u %u %u %u  "
-                         "err=%d %d %d %d %d %d  skip=%u\n",
-                         fail_cnt_[0].load(std::memory_order_relaxed),
-                         fail_cnt_[1].load(std::memory_order_relaxed),
-                         fail_cnt_[2].load(std::memory_order_relaxed),
-                         fail_cnt_[3].load(std::memory_order_relaxed),
-                         fail_cnt_[4].load(std::memory_order_relaxed),
-                         fail_cnt_[5].load(std::memory_order_relaxed),
-                         dms_[0]->motor_send_error_cnt,
-                         dms_[1]->motor_send_error_cnt,
-                         dms_[2]->motor_send_error_cnt,
-                         dms_[3]->motor_send_error_cnt,
-                         dms_[4]->motor_send_error_cnt,
-                         dms_[5]->motor_send_error_cnt,
-                         dms_[0]->ERR, dms_[1]->ERR, dms_[2]->ERR,
-                         dms_[3]->ERR, dms_[4]->ERR, dms_[5]->ERR,
-                         g_tx_skip.load(std::memory_order_relaxed));
-        }
+        
+        
+        // if (now >= next_report)
+        // {
+        //     next_report = now + std::chrono::seconds(5);
+        //     std::fprintf(stderr,
+        //                  "[tx] fail=%u %u %u %u %u %u  "
+        //                  "werr=%u %u %u %u %u %u  "
+        //                  "err=%d %d %d %d %d %d  skip=%u\r\n",
+        //                  fail_cnt_[0].load(std::memory_order_relaxed),
+        //                  fail_cnt_[1].load(std::memory_order_relaxed),
+        //                  fail_cnt_[2].load(std::memory_order_relaxed),
+        //                  fail_cnt_[3].load(std::memory_order_relaxed),
+        //                  fail_cnt_[4].load(std::memory_order_relaxed),
+        //                  fail_cnt_[5].load(std::memory_order_relaxed),
+        //                  dms_[0]->motor_send_error_cnt,
+        //                  dms_[1]->motor_send_error_cnt,
+        //                  dms_[2]->motor_send_error_cnt,
+        //                  dms_[3]->motor_send_error_cnt,
+        //                  dms_[4]->motor_send_error_cnt,
+        //                  dms_[5]->motor_send_error_cnt,
+        //                  dms_[0]->ERR, dms_[1]->ERR, dms_[2]->ERR,
+        //                  dms_[3]->ERR, dms_[4]->ERR, dms_[5]->ERR,
+        //                  g_tx_skip.load(std::memory_order_relaxed));
+        // }
     }
 }

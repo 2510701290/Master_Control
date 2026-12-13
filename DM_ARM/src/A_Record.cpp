@@ -66,6 +66,8 @@ void Record_Node::loop()
 
     char line[2048];
 
+    unsigned flush_cnt = 0;                 // 累计帧数，用于定期落盘
+
     while (running_.load(std::memory_order_acquire))
     {
         next += std::chrono::milliseconds(5);            // 200 Hz
@@ -86,8 +88,9 @@ void Record_Node::loop()
         for (std::size_t i = 0; i < JOINT_NUM; ++i)
             append(g_arm_torque.get(i));                                 // 指令力矩
         for (const auto &dm : dms_)
-            n += std::snprintf(line + n, sizeof(line) - n, ",%d",
-                               dm ? int(dm->ERR) : -1);
+            if (n > 0 && n < int(sizeof(line)) - 16)      // 同上，防 size 下溢
+                n += std::snprintf(line + n, sizeof(line) - n, ",%d",
+                                   dm ? int(dm->ERR) : -1);
         for (const auto &dm : dms_) append(dm ? dm->T_Rotor : 0.0f);
         for (const auto &dm : dms_) append(dm ? dm->T_MOS   : 0.0f);
 
@@ -95,8 +98,20 @@ void Record_Node::loop()
             n += std::snprintf(line + n, sizeof(line) - n, ",%u",
                                g_tx_skip.load(std::memory_order_relaxed));
 
+        // ★ 每帧必须以 '\n' 结尾：否则所有帧首尾相连粘成一整行，
+        //   按行解析的工具（pandas / genfromtxt / user_py/record.py）全部失效。
+        if (n > 0 && n < int(sizeof(line)) - 1)
+            line[n++] = '\n';
+
         if (n > 0)
             ofs_.write(line, n);
+
+        // 每 200 帧（≈1 s）落盘一次：进程被 kill / abort 时最多丢 1 s 数据
+        if (++flush_cnt >= 200)
+        {
+            flush_cnt = 0;
+            ofs_.flush();
+        }
     }
     ofs_.flush();
 }

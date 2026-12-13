@@ -25,17 +25,24 @@ OUT = ROOT / "inc" / "ArmParams.hpp"
 
 # ── 电机侧 ↔ 模型关节侧的换算 ──────────────────────────────────────────────
 # main.cpp 的 can0_rx_callback 现在写进 g_arm 的已经是“关节侧角度”：
-# 减掉 fk_reset_angle、J2 取负、J3 除过 1.5，和 cs.c 的 fk_motor_angle 对齐。
+# 减掉 fk_reset_angle、J2/J4 取负、J3 除过 1.5，和 cs.c 的 fk_motor_angle 对齐。
 # 所以这里只剩两件事要管：
 #   1) 符号   —— g_arm 的正方向对不对得上 URDF 的关节正方向
 #   2) 零点残差 —— cs.c 的零位与 URDF 零位之间还差多少
-# 角度和力矩各一组，互不干扰：改传动比只动 TORQUE_SCALE，改符号两边一起动。
-ANGLE_SCALE = [1.0, -1.0, 1.0, 1.0, 1.0, 1.0]   # q_joint = kAngleScale * q_motor + kAngleOffset
+# 角度和力矩各一组，互不干扰：改传动比只动 TORQUE_SCALE。
+# 轴反向（电机正方向与 URDF 相反）时，角度/力矩必须成对取负，二选一：
+#   (a) 取负放在 main.cpp 回调 → ANGLE_SCALE= 1，TORQUE_SCALE=-1（J2、J4）
+#   (b) 取负放在 scale 表     → ANGLE_SCALE=-1，TORQUE_SCALE=-1（J5）
+ANGLE_SCALE = [1.0, 1.0, 1.0, 1.0, -1.0, 1.0]   # q_joint = kAngleScale * q_motor + kAngleOffset
 # 台大 DH 零位 ↔ CAD 零位（用户 m00804：CAD 里 joint2 转 -160°、joint3 转 +76° 就是台大零位）。
 # 含义是 q_motor = 0 时 q_urdf 应该等于下面这组值；J1/J4/J5/J6 两套零位重合。
 ANGLE_OFFSET = [0.0, -2.7925268, 1.3264502, 0.0, 0.0, 0.0]
-TORQUE_SCALE = [1.0, -1.0, 1.5, 1.0, 1.0, 1.0]   # tau_motor = tau_joint / kTorqueScale
+TORQUE_SCALE = [1.0, -1.0, 1.5, -1.0, -1.0, 1.0]   # tau_motor = tau_joint / kTorqueScale；-1 = 轴反向（J2/J4 取负在 main.cpp，J5 在此表取负）
 TORQUE_LIMIT = [28.0, 120.0, 28.0, 10.0, 10.0, 10.0]   # MIT 帧的 T_MAX，见 main.cpp
+
+# 连杆质量修正：URDF inertial 漏了关节电机/减速器质量，按真机重力补偿实测放大。
+#   Joint_2（上臂）：J2 保持力矩实测 +5.0 N·m vs 模型 +3.79 N·m，折算 Link_2 质量 ×1.6347（0.776 → 1.268 kg）。
+MASS_SCALE = {"Joint_2": 1.6347}
 
 
 def mat_mul(a, b):
@@ -130,17 +137,25 @@ def main():
         child = j.find("child").get("link")
         inertial = links[child].find("inertial")
         if inertial is None:
-            mass, com = 0.0, [0.0, 0.0, 0.0]
+            mass, com, I = 0.0, [0.0, 0.0, 0.0], [0.0] * 6
         else:
             mass = float(inertial.find("mass").get("value"))
             io = inertial.find("origin")
             com = [float(v) for v in io.get("xyz", "0 0 0").split()] if io is not None else [0.0, 0.0, 0.0]
+            scale = MASS_SCALE.get(jn, 1.0)   # 真机标定修正（见 MASS_SCALE 定义）
+            mass *= scale
             mass_total += mass
+            in_el = inertial.find("inertia")
+            if in_el is None:
+                I = [0.0] * 6
+            else:
+                I = [float(in_el.get(k, "0")) * scale
+                     for k in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")]
 
         mimic = j.find("mimic")
         rows.append(dict(
             name=jn, type=j.get("type"), parent=parent, xyz=xyz, rpy=rpy, axis=axis,
-            mass=mass, com=com, child=child,
+            mass=mass, com=com, I=I, child=child,
             mimic=(mimic.get("joint"), float(mimic.get("multiplier", "1")),
                    float(mimic.get("offset", "0"))) if mimic is not None else None,
         ))
@@ -188,6 +203,7 @@ def main():
     out.append("    double      axis[3];// 关节轴（关节系内，已单位化）")
     out.append("    double      mass;   // 子连杆质量 [kg]")
     out.append("    double      com[3]; // 子连杆系内质心 [m]")
+    out.append("    double      I[6];   // 质心系惯性张量 {Ixx,Ixy,Ixz,Iyy,Iyz,Izz} [kg·m²]，连杆系表达")
     out.append("};")
     out.append("")
     out.append("inline constexpr Joint kJoints[kJoint] = {")
@@ -196,7 +212,7 @@ def main():
         out.append(f'        /* {r["name"]:<{max_name}} */ "{r["name"]}", {r["parent"]},')
         out.append(f"        {vec(r['xyz'])}, {vec(r['rpy'])},")
         out.append(f"        {vec(r['axis'])},")
-        out.append(f"        {dnum(r['mass'])}, {vec(r['com'])},")
+        out.append(f"        {dnum(r['mass'])}, {vec(r['com'])}, {vec(r['I'])},")
         out.append("    },")
     out.append("};")
     out.append("")
@@ -211,7 +227,8 @@ def main():
     out.append("//   力矩：tau_motor = tau_joint / kTorqueScale")
     out.append("// kAngleScale 只做符号（g_arm 存的是关节侧角度，回调里已减零点、已除 1.5）；")
     out.append("// kAngleOffset 是台大 DH 零位换算到 CAD 零位的固定偏置（q_motor = 0 时 q_urdf 的值）。")
-    out.append("// kTorqueScale 是传动比：J3 = 1.5；J2 = -1 是轴反向，必须与 kAngleScale 同号。")
+    out.append("// kTorqueScale 是传动比：J3 = 1.5；J2/J4 = -1、J5 = -1 是轴反向。")
+    out.append("// 取负位置决定同号与否：main.cpp 取负（J2/J4）→ angle/torque 异号；scale 表取负（J5）→ 同号。")
     motor_joint = ", ".join(str(i) for i in actuated)
     out.append(f"inline constexpr int    kMotorJoint[kMotor] = {{{motor_joint}}};")
     out.append("")

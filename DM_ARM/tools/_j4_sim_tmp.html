@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>J4 gravity sim</title>
+<pre id="out">running...</pre>
+<script>
+// 临时仿真脚本（与 src/GravityComp.cpp 同构），跑完可删除
+const J = [
+ ["Joint_1",   -1, [0.03,0.038,-0.004], [0,0,-1.57079633], [0,0,1], 1.75575,   [-0.00379776,0.0467497,0.0481604]],
+ ["Joint_2",    0, [0,0.08125,0.05],    [-1.57079633,-0.34909265,3.14159265], [0,0,1], 0.775695, [0.308453,-0.000249324,-0.0100994]],
+ ["Joint_3",    1, [0.36,9.65e-06,-0.0244142], [0,0,-1.3265], [0,0,1], 1.63826, [0.0155714,-0.100375,0.108253]],
+ ["Joint_3_1",  1, [0.36,9.65e-06,-0.0244142], [0,0,-1.22170366], [0,0,1], 0.105696, [0.0644031,0.0509651,-0.0379031]],
+ ["Joint_4",    2, [1.642e-05,-0.21449998,0.1056642], [1.5708,0,7.658e-05], [0,0,1], 0.628995, [-3.28414e-05,-0.00876936,0.0935853]],
+ ["Joint_5",    4, [-0.00025657,-0.04899879,0.1475002], [1.5708,0,0], [0,0,1], 0.488214, [0.00011146,-0.0049224,-0.0500235]],
+ ["Joint_6",    5, [0.00025658,0.00499964,-0.04899937], [-1.5708,0,1e-08], [0,0,1], 0.702603, [6.93818e-05,1.96893e-07,0.0402867]],
+];
+const N = 7;
+const MIMIC_INDEX = 3, MIMIC_JOINT = 1, MIMIC_MULT = -1.0;
+const MOTOR_JOINT = [0,1,2,4,5,6];
+const ANGLE_SCALE = [1,-1,1,1,1,1];
+const ANGLE_OFFSET = [0,-2.79253,1.32645,0,0,0];
+const TORQUE_SCALE = [1,-1,1.5,1,1,1];
+const G = [0,0,-9.81];
+
+function mul33(A,B){const C=new Array(9);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++)
+    C[3*i+j]=A[3*i]*B[j]+A[3*i+1]*B[3+j]+A[3*i+2]*B[6+j];
+  return C;}
+function mulv(R,v){return [R[0]*v[0]+R[1]*v[1]+R[2]*v[2],
+                           R[3]*v[0]+R[4]*v[1]+R[5]*v[2],
+                           R[6]*v[0]+R[7]*v[1]+R[8]*v[2]];}
+function rotAxis(a,q){const c=Math.cos(q),s=Math.sin(q),t=1-c,x=a[0],y=a[1],z=a[2];
+  return [t*x*x+c, t*x*y-s*z, t*x*z+s*y,
+          t*x*y+s*z, t*y*y+c, t*y*z-s*x,
+          t*x*z-s*y, t*y*z+s*x, t*z*z+c];}
+function rpyMat(rpy){const cr=Math.cos(rpy[0]),sr=Math.sin(rpy[0]),
+  cp=Math.cos(rpy[1]),sp=Math.sin(rpy[1]),cy=Math.cos(rpy[2]),sy=Math.sin(rpy[2]);
+  return [cy*cp, cy*sp*sr-sy*cr, cy*sp*cr+sy*sr,
+          sy*cp, sy*sp*sr+cy*cr, sy*sp*cr-cy*sr,
+          -sp,   cp*sr,          cp*cr];}
+
+const RR = J.map(j=>rpyMat(j[3]));
+
+function solve(qMotor){
+  const q = new Array(N).fill(0);
+  for(let m=0;m<6;m++) q[MOTOR_JOINT[m]] = ANGLE_SCALE[m]*qMotor[m] + ANGLE_OFFSET[m];
+  q[MIMIC_INDEX] = MIMIC_MULT*q[MIMIC_JOINT];
+  const p=[], r=[], a=[], c=[];
+  for(let j=0;j<N;j++){
+    const par=J[j][1];
+    const Rp = par<0?null:r[par], pp = par<0?null:p[par];
+    const t = Rp?mulv(Rp,J[j][2]):J[j][2].slice();
+    p[j] = pp?[pp[0]+t[0],pp[1]+t[1],pp[2]+t[2]]:t.slice();
+    const Rjf = Rp?mul33(Rp,RR[j]):RR[j].slice();
+    a[j] = mulv(Rjf,J[j][4]);
+    r[j] = mul33(Rjf, rotAxis(J[j][4], q[j]));
+    const tc = mulv(r[j], J[j][6]);
+    c[j] = [p[j][0]+tc[0], p[j][1]+tc[1], p[j][2]+tc[2]];
+  }
+  const m=[], s=[];
+  for(let j=0;j<N;j++){ m[j]=J[j][5]; s[j]=c[j].map(v=>J[j][5]*v); }
+  for(let j=N-1;j>0;j--){ const par=J[j][1]; if(par<0) continue;
+    m[par]+=m[j]; for(let k=0;k<3;k++) s[par][k]+=s[j][k]; }
+  const tau=new Array(N);
+  for(let j=0;j<N;j++){
+    const ax=a[j][0],ay=a[j][1],az=a[j][2];
+    const cx=ay*G[2]-az*G[1], cy=az*G[0]-ax*G[2], cz=ax*G[1]-ay*G[0];
+    const dx=s[j][0]-m[j]*p[j][0], dy=s[j][1]-m[j]*p[j][1], dz=s[j][2]-m[j]*p[j][2];
+    tau[j]=cx*dx+cy*dy+cz*dz;
+  }
+  tau[MIMIC_JOINT] += MIMIC_MULT*tau[MIMIC_INDEX];
+  const tm = MOTOR_JOINT.map((jj,i)=>tau[jj]/TORQUE_SCALE[i]);
+  return {tauJ:tau, tauM:tm, mass:m};
+}
+
+const lines=[];
+function fmt(a){return a.map(v=>v.toFixed(3).padStart(8)).join(' ');}
+const base = solve([0,0,0,0,0,0]);
+lines.push('J4 子树质量 = '+base.mass[4].toFixed(4)+' kg,  J5 子树 = '+base.mass[5].toFixed(4)+' kg');
+lines.push('J4 上限 M*g = '+(base.mass[4]*9.81).toFixed(2)+' N');
+lines.push('');
+
+let best4=0,bq4=[0,0,0,0,0,0],best5=0,bq5=[0,0,0,0,0,0];
+for(let q2=-3.14;q2<=3.14;q2+=0.2)
+ for(let q3=-3.14;q3<=3.14;q3+=0.2)
+  for(let q4=-3.14;q4<=3.14;q4+=0.2){
+    for(let q5=-3.14;q5<=3.14;q5+=0.3)
+     for(let q6=-3.14;q6<=3.14;q6+=1.57){
+       const q=[0,q2,q3,q4,q5,q6];
+       const rr=solve(q);
+       const v4=Math.abs(rr.tauM[3]), v5=Math.abs(rr.tauM[4]);
+       if(v4>best4){best4=v4;bq4=q.slice();}
+       if(v5>best5){best5=v5;bq5=q.slice();}
+     }
+  }
+
+lines.push('【扫描】gain=1.0  (J5 子树质量 '+(base.mass[5]).toFixed(4)+' kg)')
+lines.push('  max|tau4| = '+best4.toFixed(3)+' N*m  等效力臂 '+(best4/(base.mass[4]*9.81)*1000).toFixed(1)+' mm  姿态 '+bq4.map(v=>v.toFixed(2)).join(','));
+lines.push('  max|tau5| = '+best5.toFixed(3)+' N*m  等效力臂 '+(best5/(base.mass[5]*9.81)*1000).toFixed(1)+' mm  姿态 '+bq5.map(v=>v.toFixed(2)).join(','));
+lines.push('  (tau5 与 q5/q6 无关，只取决于 J5 轴与重力的夹角)');
+lines.push('');
+
+function dump(tag,q,gain){
+  const r=solve(q);
+  lines.push(tag.padEnd(22)+' tau_motor=['+fmt(r.tauM.map(v=>v*gain))+']  J4='+(r.tauM[3]*gain).toFixed(3));
+}
+lines.push('【具体姿态】(6 个电机侧力矩 N*m)');
+dump('@max4 gain=1.0', bq4, 1.0);
+dump('@max5 gain=1.0', bq5, 1.0);
+dump('@max5 gain=0.3', bq5, 0.3);
+lines.push('');
+lines.push('【195336 日志姿态】');
+const qlog=[-0.19650,-1.24671,-2.50882,0.14022,-0.51739,1.99282];
+dump('@log gain=1.0', qlog, 1.0);
+dump('@log gain=0.3', qlog, 0.3);
+
+document.getElementById('out').textContent = lines.join('\n');
+</script>

@@ -37,9 +37,9 @@ static bool update_one_fd([[maybe_unused]] std::size_t idx, const std::shared_pt
 
     return true;
 }
-
 std::shared_ptr<MotorsSocketCANFD> bus0;
 std::shared_ptr<MotorsSocketCANFD> bus1;
+
 const CanBusConfig can0_bus_cfg = {
     .bitrate = 1000000,
     .dbitrate = 5000000,
@@ -53,12 +53,6 @@ const CanBusConfig can1_bus_cfg = {
     .loopback = true
 };
 
-// ★ can0 收 / 发 各占一颗独立物理核，不再共用超线程
-//   TX(dm_tx_6k) → cpu4（core 8），RX(canfd_rx) → cpu6（core 12），两颗都是 4.9GHz P 核。
-//   这样 RX 不会被 TX 的 60us 自旋通过 SMT 抢执行单元，也不再用优先级抢核。
-//   tx_mode = DIRECT → 库不创建 canfd_tx 线程，
-//   DM_Motor 的每条指令本来就走 tx_send_now()，那个 TX 线程从未被喂过帧，
-//   干掉的只是一条空转线程，发送路径不变。
 const CanScheduleConfig can0_sch_cfg = {
     .wait_mode   = CanWaitMode::SELECT,   // 1ms 超时轮询，不忙等
     .tx_mode     = CanTxMode::DIRECT,     // ★ 砍掉 canfd_tx 线程
@@ -67,9 +61,6 @@ const CanScheduleConfig can0_sch_cfg = {
     .rx_priority = 60                     // 分核后不再需要靠优先级抢核，保留 60 兜底
 };
 
-// 第二路总线（can1）= 1M 回环自测通道，单独占 1 个核（cpu2，core 4）。
-// ★ 故意不给 RT：rx_priority = 0 → 收帧线程保持 CFS，只用核做隔离，
-//   不参与实时调度；如果以后 can1 也要挂电机，再提到 60。
 [[maybe_unused]] const CanScheduleConfig can1_sch_cfg = {
     .wait_mode   = CanWaitMode::SELECT,
     .tx_mode     = CanTxMode::DIRECT,
@@ -79,44 +70,46 @@ const CanScheduleConfig can0_sch_cfg = {
 };
 
 void can0_rx_callback(const canfd_frame& f)
-{
+{  
     static float fk_reset_angle[5] = {0.0000f, 1.5651f,-0.4566f, 0.0000f, 0.0449175835f};
     if (update_one_fd(0, dm_1, f)) 
     {
-        g_arm.set(0, (dm_1->mang_inf - fk_reset_angle[0]) );
-        // dm_1->update_Bi_PI_mang_inf_basic_zeromang();
+        g_arm.set(0, (dm_1->mang_inf - fk_reset_angle[0]), dm_1->sp);
+        dm_1->update_PI_mang_inf_basic_zeromang();
         return;
     }
     if (update_one_fd(1, dm_2, f))
     {
-        g_arm.set(1,-(dm_2->mang_inf - fk_reset_angle[1]) );
-        // dm_2->update_Bi_PI_mang_inf_basic_zeromang();
+        g_arm.set(1, -(dm_2->mang_inf - fk_reset_angle[1]), -dm_2->sp);
+        dm_2->update_PI_mang_inf_basic_zeromang();
         return;
     }
     if (update_one_fd(2, dm_3, f))
     {
-        g_arm.set(2, (dm_3->mang_inf - fk_reset_angle[2]) / 1.5f );
-        // dm_3->update_Bi_PI_mang_inf_basic_zeromang();
+        g_arm.set(2, (dm_3->mang_inf - fk_reset_angle[2]) / 1.5f, dm_3->sp / 1.5f);
+        dm_3->update_PI_mang_inf_basic_zeromang();
         return;
     }
     if (update_one_fd(3, dm_4, f))
     {
-        g_arm.set(3, (dm_4->mang_inf - fk_reset_angle[3]) );
-        // dm_4->update_Bi_PI_mang_inf_basic_zeromang();
+        g_arm.set(3, -(dm_4->mang_inf - fk_reset_angle[3]), -dm_4->sp);
+        dm_4->update_PI_mang_inf_basic_zeromang();
         return;
     }
     if (update_one_fd(4, dm_5, f))
     {
-        g_arm.set(4, (dm_5->mang_inf - fk_reset_angle[4]) );
-        // dm_5->update_Bi_PI_mang_inf_basic_zeromang();
+        g_arm.set(4, (dm_5->mang_inf - fk_reset_angle[4]), dm_5->sp);
+        dm_5->update_PI_mang_inf_basic_zeromang();
         return;
     }
     if(update_one_fd(5, dm_6, f))
     {
-        g_arm.set(5, dm_6->mang_inf );
-        // dm_6->update_Bi_PI_mang_inf_basic_zeromang();
+        g_arm.set(5, dm_6->mang_inf, dm_6->sp);
+        dm_6->update_PI_mang_inf_basic_zeromang();
+        return;
     }
 }
+
 int main(int argc, char **argv)
 {
     std::string err_msg;
@@ -132,7 +125,6 @@ int main(int argc, char **argv)
     dm_4 = std::make_shared<MOTOR_DM>(0x14, 0x04, bus0.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
     dm_5 = std::make_shared<MOTOR_DM>(0x15, 0x05, bus0.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
     dm_6 = std::make_shared<MOTOR_DM>(0x16, 0x06, bus0.get(), -PI, PI, -45.0f, 45.0f, -10.0f, 10.0f);
-
     DmArray dms =
     {
         dm_1, dm_2, dm_3, dm_4, dm_5, dm_6
@@ -150,7 +142,7 @@ int main(int argc, char **argv)
     auto node3 = std::make_shared<DM_Watch_Dog_TimerNode>(dms);
     auto node4 = std::make_shared<DM_Arm_Cal_Node>();
     auto node5 = std::make_shared<Key_TimerNode>();
-    // auto node6 = std::make_shared<Record_Node>(dms);
+    auto node6 = std::make_shared<Record_Node>(dms);
 
 
     rclcpp::executors::MultiThreadedExecutor executor;
@@ -159,7 +151,7 @@ int main(int argc, char **argv)
     executor.add_node(node3);
     executor.add_node(node4);
     executor.add_node(node5);
-    // executor.add_node(node6);
+    executor.add_node(node6);
     executor.spin();
 
     // ★ 退出顺序：先摘回调，再由 bus 析构 join 收帧线程，
