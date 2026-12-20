@@ -20,6 +20,8 @@
 //  电机侧换算与 GravityComp 完全一致（kAngleScale/kTorqueScale）。
 // ═══════════════════════════════════════════════════════════════════════════
 
+#include <Eigen/Core>
+
 #include <cstddef>
 
 namespace arm {
@@ -101,24 +103,24 @@ private:
     int   hist_idx_ = 0;
     int   warmup_   = 0;                   // 缓冲预热计数
 
-    double r_rpy_[7][9]{};   // 每关节固定旋转（父连杆系→关节系）
+    Eigen::Matrix3d r_rpy_[7]{};   // 每关节固定旋转（父连杆系→关节系）
 
     // FK 中间量
-    double p_[7][3]{};    // 关节原点（世界系）
-    double r_[7][9]{};    // 子连杆姿态（世界系）
-    double a_[7][3]{};    // 关节轴（世界系）
-    double c_[7][3]{};    // 子连杆质心（世界系）
-    double I_[7][9]{};    // 质心系惯性张量（世界系，对称 3×3）
+    Eigen::Vector3d p_[7]{};   // 关节原点（世界系）
+    Eigen::Matrix3d r_[7]{};   // 子连杆姿态（世界系）
+    Eigen::Vector3d a_[7]{};   // 关节轴（世界系）
+    Eigen::Vector3d c_[7]{};   // 子连杆质心（世界系）
+    Eigen::Matrix3d I_[7]{};   // 质心系惯性张量（世界系，对称 3×3）
 
     // RNEA 中间量
-    double w_[7][3]{};    // 角速度 ω
-    double dw_[7][3]{};   // 角加速度 α
-    double v_[7][3]{};    // 关节原点线加速度
-    double ac_[7][3]{};   // 质心线加速度
-    double F_[7][3]{};    // 质心力
-    double N_[7][3]{};    // 质心力矩
-    double f_[7][3]{};    // 传播力
-    double n_[7][3]{};    // 传播力矩（关于关节原点）
+    Eigen::Vector3d w_[7]{};   // 角速度 ω
+    Eigen::Vector3d dw_[7]{};  // 角加速度 α
+    Eigen::Vector3d v_[7]{};   // 关节原点线加速度
+    Eigen::Vector3d ac_[7]{};  // 质心线加速度
+    Eigen::Vector3d F_[7]{};   // 质心力
+    Eigen::Vector3d N_[7]{};   // 质心力矩
+    Eigen::Vector3d f_[7]{};   // 传播力
+    Eigen::Vector3d n_[7]{};   // 传播力矩（关于关节原点）
 };
 
 } // namespace arm

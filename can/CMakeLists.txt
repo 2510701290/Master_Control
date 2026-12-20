@@ -50,10 +50,11 @@ install(FILES
   DESTINATION include/protocol
 )
 
-# 电机驱动头：平铺到 include/，下游 #include "DM_Motor.hpp" 即可
+# 电机驱动头：平铺到 include/，下游 #include "DM_Motor.hpp" / "RM_Motor.hpp" 即可
 install(FILES src/DM_Motor/DM_Motor.hpp DESTINATION include)
+install(FILES src/RM_Motor/RM_Motor.hpp DESTINATION include)
 
-install(TARGETS motors_can motors_canfd dm_motor
+install(TARGETS motors_can motors_canfd dm_motor rm_motor
   EXPORT a_master_control_2-targets
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
@@ -88,7 +89,7 @@ install(FILES
 )
 
 if(ament_cmake_FOUND)
-    ament_export_libraries(motors_can motors_canfd dm_motor)
+    ament_export_libraries(motors_can motors_canfd dm_motor rm_motor)
     ament_export_include_directories(include)
     ament_package()
 endif()

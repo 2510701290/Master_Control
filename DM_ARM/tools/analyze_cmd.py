@@ -5,7 +5,7 @@ import warnings
 import numpy as np
 
 path = sys.argv[1] if len(sys.argv) > 1 else \
-    '/home/hjq/Master_Control/log/dm_arm_20261213_191012.csv'
+    '/home/rm/Desktop/Master_Control/log/dm_arm_20261213_191012.csv'
 
 with warnings.catch_warnings():
     warnings.simplefilter('ignore')

@@ -1,13 +1,13 @@
 # record记录
 
 ## 弹窗看
-python3 user_py/record.py /home/hjq/Master_Control/log/dm_arm_20261101_153012.csv
+python3 user_py/record.py /home/rm/Desktop/Master_Control/log/dm_arm_20261101_153012.csv
 
 ## 存图（SSH / 无 GUI）
 python3 user_py/record.py <csv> /tmp/run1.png
 
 ## 一次看最新那份
-python3 user_py/record.py "$(ls -t /home/hjq/Master_Control/log/*.csv | head -1)"
+python3 user_py/record.py "$(ls -t /home/rm/Desktop/Master_Control/log/*.csv | head -1)"
 
 
 # DM_ARM 编译与运行
@@ -17,7 +17,11 @@ python3 user_py/record.py "$(ls -t /home/hjq/Master_Control/log/*.csv | head -1)
 ```
 DM_ARM/                        ← 整个文件夹可以整体 copy 到任意位置
 ├── inc/
-│   └── DM_TimerNodes.hpp          # 三个节点的统一声明（main 只包含它）
+│   ├── ArmState.hpp               # 公共定义 + ArmState/Arm_Torque 共享结构体
+│   ├── DM_Send_TimerNode.hpp      # 发送节点声明
+│   ├── DM_Start_TimerNode.hpp     # 上电初始化节点声明
+│   ├── DM_Watch_Dog_TimerNode.hpp # 看门狗节点声明
+│   └── DM_Arm_Cal_Node.hpp        # 补偿计算节点声明
 ├── src/
 │   ├── main.cpp                   # 总线配置 / 6 台电机构造 / main()
 │   ├── DM_Send_TimerNode.cpp      # 周期发送 MIT 帧
@@ -145,7 +149,7 @@ add_executable(main ${DM_ARM_SOURCES})
 包含头文件不写 `inc/` 前缀、也不写 `../`，因为 `inc/` 已经在 `-I` 里：
 
 ```cpp
-#include "DM_TimerNodes.hpp"        // 直接按文件名
+#include "DM_Send_TimerNode.hpp"    // 直接按文件名
 ```
 
 ## 常见问题

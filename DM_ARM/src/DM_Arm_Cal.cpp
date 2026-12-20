@@ -1,4 +1,5 @@
-#include "DM_TimerNodes.hpp"
+#include "DM_Arm_Cal_Node.hpp"
+#include "ArmState.hpp"
 #include "Rtutil.hpp"
 #include "GravityComp.hpp"
 #include "DynamicsComp.hpp"
@@ -6,8 +7,6 @@
 #include <atomic>
 #include <chrono>
 #include <utility>
-
-#define JOINT_NUM 6
 
 // ★ 静态力（重力 g(q)）与动态力（惯性+科氏 M q̈ + C q̇）分开补偿，各自独立增益。
 //   速度低通 / 加速度差分 / 死区 / 限幅 等滤波与估计逻辑已封装在 DynamicsComp 的运行时接口里，
@@ -62,6 +61,7 @@ void DM_Arm_Cal_Node::worker()
     g_arm.Cal_ID_En[0].store(true, std::memory_order_release);
 
     int num = 0;
+    uint32_t traj_seq_last = 0;
 
     while (running_.load(std::memory_order_acquire) && rclcpp::ok())
     {
@@ -69,7 +69,16 @@ void DM_Arm_Cal_Node::worker()
         if (!running_.load())
             break;
 
-        g_arm.snapshot(pos, vel);          // 非阻塞读全量位置/速度
+        // 轨迹每次被重新设置（seq 变化），算一次目标速度
+        const uint32_t traj_seq = g_arm_tar_pos.seq();
+        if (traj_seq != traj_seq_last)
+        {
+            g_arm_tar_pos.compute_vel();
+            traj_seq_last = traj_seq;
+        }
+
+        g_arm.snapshot_pos(pos);           // 非阻塞读全量位置快照
+        g_arm.snapshot_vel(vel);           // 非阻塞读全量速度快照
 
         const auto t_now = std::chrono::steady_clock::now();
         const float dt = std::chrono::duration<float>(t_now - t_prev).count();
@@ -109,6 +118,8 @@ void DM_Arm_Cal_Node::worker()
             // g_arm_torque.set(4, tau[4]);
             // g_arm_torque.set(5, 0);
         }
+
+
 
         num++;
         if (num % 12000 == 0)

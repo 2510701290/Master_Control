@@ -1,7 +1,7 @@
 // 离线自测：把 GravityComp 的输出和 Pinocchio 的 rnea（重力项）逐位比较。
 // 不参与主程序编译（不在 src/ 里，CMake 的 glob 收不到）。
 //
-// 编译：g++ -O2 -std=c++17 -I inc src/GravityComp.cpp tools/test_gravity.cpp -o /tmp/test_gravity
+// 编译：g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I inc src/GravityComp.cpp tools/test_gravity.cpp -o /tmp/test_gravity
 // 用法：python3 tools/test_gravity.py     （自己造样本、自己喂、自己判）
 //
 // 输入（stdin）：第一行 n；之后每行 6 个电机角 + 6 个参考力矩

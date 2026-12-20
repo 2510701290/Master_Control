@@ -56,21 +56,82 @@ if [[ ! -x "$BIN" ]]; then
 fi
 
 # ── 2. 网卡检查（main 里写死了 can0 / can1）─────────────────────────────────
-MISSING=0
-for iface in can0 can1; do
-    if ip link show "$iface" >/dev/null 2>&1; then
-        echo "==> 网卡 : $iface 存在（$(ip -details link show "$iface" | sed -n 's/.*state \([A-Z]*\).*/\1/p' | head -1)）"
+check_ifaces() {
+    local missing=0
+    for iface in can0 can1; do
+        if ip link show "$iface" >/dev/null 2>&1; then
+            echo "==> 网卡 : $iface 存在（$(ip -details link show "$iface" | sed -n 's/.*state \([A-Z]*\).*/\1/p' | head -1)）"
+        else
+            echo "==> 网卡 : $iface 不存在" >&2
+            missing=1
+        fi
+    done
+    return $missing
+}
+
+if check_ifaces; then
+    MISSING=0
+else
+    MISSING=1
+fi
+
+priv() {
+    if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi
+}
+
+# USB-CAN 重新枚举：最多 3 次，每次间隔 1 秒
+# 参考 Z_Gimbal/userpy/USB_RESET.py：对 1d50:606f 设备执行 USB reset
+try_usb_reenum() {
+    local i
+    for i in 1 2 3; do
+        if ip link show can0 >/dev/null 2>&1 && ip link show can1 >/dev/null 2>&1; then
+            return 0
+        fi
+        echo "==> USB-CAN 重新枚举 ($i/3) ..."
+
+        # 先确保 gs_usb 驱动已加载
+        if command -v modprobe >/dev/null 2>&1; then
+            priv modprobe gs_usb >/dev/null 2>&1 || true
+        fi
+
+        # 设备还在 lsusb 里时，软复位触发重新枚举；没枚举出来则脚本会 not found
+        if python3 -c 'import usb.core' >/dev/null 2>&1; then
+            priv python3 - <<'PY' >/dev/null 2>&1 || true
+import usb.core
+dev = usb.core.find(idVendor=0x1D50, idProduct=0x606F)
+if dev is not None:
+    dev.reset()
+PY
+        elif [[ -f /home/rm/Desktop/Z_Gimbal/userpy/USB_RESET.py ]]; then
+            priv python3 /home/rm/Desktop/Z_Gimbal/userpy/USB_RESET.py >/dev/null 2>&1 || true
+        fi
+
+        sleep 1
+    done
+    ip link show can0 >/dev/null 2>&1 && ip link show can1 >/dev/null 2>&1
+}
+
+if [[ $MISSING -ne 0 && $CHECK_ONLY -eq 0 ]]; then
+    if try_usb_reenum; then
+        echo "==> USB-CAN 重新枚举成功"
+        if check_ifaces; then
+            MISSING=0
+        else
+            MISSING=1
+        fi
     else
-        echo "==> 网卡 : $iface 不存在" >&2
-        MISSING=1
+        echo "==> USB-CAN 重新枚举失败（3 次）" >&2
     fi
-done
-if [[ $MISSING -eq 1 ]]; then
+fi
+
+if [[ $MISSING -ne 0 ]]; then
     cat >&2 <<'EOF'
     接上 USB-CAN / 加载驱动后接口才会出现（常见做法）：
       lsusb                          # 确认硬件在
       sudo modprobe gs_usb           # 大疆/周立功等常见 CAN 适配器
       sudo ip link set can0 up type can bitrate 1000000
+    注意：若 lsusb 里完全没有 1d50:606f，说明 USB 没枚举成功（如掉到
+    full-speed 报 -71），软件 reset 找不到设备，请拔插 USB-C 或断电重上电。
     程序自己也会 configure()，这里只做提示。
 EOF
 fi

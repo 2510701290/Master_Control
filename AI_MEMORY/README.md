@@ -49,7 +49,7 @@ source /opt/ros/humble/setup.bash          # 不 source，python 里 import pino
 
 # 1) 看动态模型对不对（300 组 q/q̇/q̈ vs pin.rnea − gravity）
 python3 DM_ARM/tools/test_dynamics.py       # 期望：最大误差 ~1e-06 N·m
-#   重力也可用 gravity_pose 单点查；test_gravity.py 已过期（不知道 MASS_SCALE）
+#   重力也可用 gravity_pose 单点查；test_gravity.py 已修复（会应用 MASS_SCALE）
 
 # 2) 看代码能不能编
 cd DM_ARM && ./build.sh                     # 期望：结尾打印 build/main

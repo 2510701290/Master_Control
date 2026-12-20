@@ -30,6 +30,8 @@
 //  换算表在 ArmParams.hpp 的 kScale / kOffset / kMotorJoint 里。
 // ═══════════════════════════════════════════════════════════════════════════
 
+#include <Eigen/Core>
+
 #include <cstddef>
 
 namespace arm {
@@ -73,15 +75,15 @@ private:
     bool   clamp_ = true;
 
     // 每关节的固定旋转（父连杆系 → 关节系），构造函数里从 rpy 算好
-    double r_rpy_[7][9]{};
+    Eigen::Matrix3d r_rpy_[7]{};
 
     // 解算中间量放成员里：不占线程栈、反复调用时缓存友好
-    double p_[7][3]{};    // 关节原点（世界系）
-    double r_[7][9]{};    // 子连杆系姿态（世界系）
-    double a_[7][3]{};    // 关节轴（世界系）
-    double c_[7][3]{};    // 子连杆质心（世界系）
-    double s_[7][3]{};    // 子树质量矩 Σ m_k c_k
-    double m_[7]{};       // 子树质量 Σ m_k
+    Eigen::Vector3d p_[7]{};   // 关节原点（世界系）
+    Eigen::Matrix3d r_[7]{};   // 子连杆系姿态（世界系）
+    Eigen::Vector3d a_[7]{};   // 关节轴（世界系）
+    Eigen::Vector3d c_[7]{};   // 子连杆质心（世界系）
+    Eigen::Vector3d s_[7]{};   // 子树质量矩 Σ m_k c_k
+    double          m_[7]{};   // 子树质量 Σ m_k
 };
 
 } // namespace arm

@@ -183,7 +183,9 @@ def main():
     payload = "\n".join(lines) + "\n"
 
     exe = "/tmp/test_dynamics"
-    subprocess.run(["g++", "-O2", "-std=c++17",
+    eigen_cflags = subprocess.check_output(["pkg-config", "--cflags", "eigen3"],
+                                           text=True).split()
+    subprocess.run(["g++", "-O2", "-std=c++17", *eigen_cflags,
                     "-I", str(ROOT / "inc"),
                     str(ROOT / "src" / "DynamicsComp.cpp"),
                     str(ROOT / "src" / "GravityComp.cpp"),

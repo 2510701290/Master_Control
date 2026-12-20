@@ -6,7 +6,7 @@
 
 做的事：
   1. 从 inc/ArmParams.hpp 读出生成器写进去的顺序/换算表（保证测的是真正编进去的数）
-  2. 用 Pinocchio 建同一个 URDF 的模型，随机构型算 g(q)
+  2. 用 Pinocchio 建同一个 URDF 的模型（应用 MASS_SCALE），随机构型算 g(q)
   3. 按四连杆约束投影、按带传动换算到电机侧
   4. 编译 tools/test_gravity.cpp，把样本喂进去，比最大误差
 
@@ -60,14 +60,55 @@ def parse_header():
     )
 
 
+def load_mass_com_inertia(order):
+    """从 URDF + MASS_SCALE 计算 mass/com/I（与 gen_arm_params.py 一致）。"""
+    import importlib.util
+    import xml.etree.ElementTree as ET
+
+    spec = importlib.util.spec_from_file_location("gen", ROOT / "tools" / "gen_arm_params.py")
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    scale_map = gen.MASS_SCALE
+
+    tree = ET.parse(URDF)
+    links = {l.get("name"): l for l in tree.getroot().findall("link")}
+    joints = {j.get("name"): j for j in tree.getroot().findall("joint")}
+
+    mass, com, inert = [], [], []
+    for jn in order:
+        child = joints[jn].find("child").get("link")
+        inertial = links[child].find("inertial")
+        s = scale_map.get(jn, 1.0)
+        m = float(inertial.find("mass").get("value")) * s
+        o = inertial.find("origin")
+        c = [float(v) for v in o.get("xyz", "0 0 0").split()]
+        in_el = inertial.find("inertia")
+        I = [float(in_el.get(k, "0")) * s
+             for k in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")]
+        mass.append(m)
+        com.append(c)
+        inert.append(I)
+    return mass, com, inert
+
+
 def main():
     p = parse_header()
+    p["mass"], p["com"], p["inert"] = load_mass_com_inertia(p["order"])
+
     import pinocchio as pin
 
     model = pin.buildModelFromUrdf(str(URDF))
     data = model.createData()
 
-    print(f"模型：nq={model.nq} nv={model.nv} 总质量 {pin.computeTotalMass(model):.4f} kg")
+    # 把 MASS_SCALE 修正后的质量/质心/惯量写回 Pinocchio（与 gen_arm_params.py 一致）
+    for jn, m, c, I in zip(p["order"], p["mass"], p["com"], p["inert"]):
+        jid = model.getJointId(jn)
+        Im = np.array([[I[0], I[1], I[2]],
+                       [I[1], I[3], I[4]],
+                       [I[2], I[4], I[5]]])
+        model.inertias[jid] = pin.Inertia(m, np.array(c), Im)
+
+    print(f"模型：nq={model.nq} nv={model.nv} 总质量 {pin.computeTotalMass(model):.4f} kg（含 MASS_SCALE）")
     print(f"关节顺序：{p['order']}")
     print(f"kMotorJoint={p['motor_joint']}")
     print(f"kAngleScale={p['angle_scale']}  kAngleOffset={p['angle_offset']}")
@@ -125,7 +166,10 @@ def main():
     payload = "\n".join(lines) + "\n"
 
     exe = "/tmp/test_gravity"
+    eigen_cflags = subprocess.check_output(["pkg-config", "--cflags", "eigen3"],
+                                           text=True).split()
     subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra",
+                    *eigen_cflags,
                     "-I", str(ROOT / "inc"),
                     str(ROOT / "src" / "GravityComp.cpp"),
                     str(ROOT / "tools" / "test_gravity.cpp"),

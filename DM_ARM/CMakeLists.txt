@@ -147,6 +147,7 @@ endif()
 
 # ── 四、依赖 ─────────────────────────────────────────────────────────────────
 find_package(Threads REQUIRED)
+find_package(Eigen3 REQUIRED)
 find_package(spdlog REQUIRED)
 find_package(fmt REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -190,6 +191,7 @@ target_link_libraries(main PRIVATE
     fmt::fmt
     Boost::system
     Threads::Threads
+    Eigen3::Eigen
     pinocchio::pinocchio)
 
 if(DM_ARM_WARNINGS)

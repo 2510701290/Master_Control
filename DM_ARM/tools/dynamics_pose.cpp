@@ -1,6 +1,6 @@
 // 单点查询：给定 6 个电机侧角度/速度/加速度，打印完整逆动力学（RNEA）结果。
 //
-// 编译：g++ -O2 -std=c++17 -I inc src/DynamicsComp.cpp tools/dynamics_pose.cpp -o /tmp/dynamics_pose
+// 编译：g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I inc src/DynamicsComp.cpp tools/dynamics_pose.cpp -o /tmp/dynamics_pose
 // 用法：/tmp/dynamics_pose q1 q2 q3 q4 q5 q6 qd1 ... qd6 qdd1 ... qdd6
 
 #include "DynamicsComp.hpp"

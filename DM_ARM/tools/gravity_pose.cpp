@@ -2,7 +2,7 @@
 // 用途：上电前先离线核对——把臂摆到某个姿态、从日志里读 6 个角、算一下应该出多大力，
 //       再跟"实际需要的保持力矩"（kp·e_ss）比，能快速判断符号/零点/量级对不对。
 //
-// 编译：g++ -O2 -std=c++17 -I inc src/GravityComp.cpp tools/gravity_pose.cpp -o /tmp/gravity_pose
+// 编译：g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I inc src/GravityComp.cpp tools/gravity_pose.cpp -o /tmp/gravity_pose
 // 用法：/tmp/gravity_pose 0 0 0 0 0 0
 //       /tmp/gravity_pose -0.3 0.4 0.6 0 0 0
 

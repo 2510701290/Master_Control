@@ -2,7 +2,7 @@
 // 动态时与 Pinocchio 的 (rnea − gravity) 逐位对拍（tools/test_dynamics.py）。
 //
 // 用法（Python 对拍）：python3 tools/test_dynamics.py
-// 快速自检（静止应全 0）：g++ -O2 -std=c++17 -I inc src/DynamicsComp.cpp src/GravityComp.cpp tools/test_dynamics.cpp -o /tmp/test_dynamics
+// 快速自检（静止应全 0）：g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I inc src/DynamicsComp.cpp src/GravityComp.cpp tools/test_dynamics.cpp -o /tmp/test_dynamics
 
 #include "DynamicsComp.hpp"
 #include "GravityComp.hpp"

@@ -2,7 +2,7 @@
 #define __A_Record_HPP__
 
 // DmArray / JOINT_NUM 都来自这里，不要再本地重定义一份
-#include "DM_TimerNodes.hpp"
+#include "ArmState.hpp"
 
 #include <atomic>
 #include <cstdint>

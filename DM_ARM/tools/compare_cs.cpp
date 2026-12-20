@@ -1,6 +1,6 @@
 // 对比 cs.c（固件里手调的重力补偿）与 GravityComp.cpp 的电机侧力矩。
 //
-//   g++ -O2 -std=c++17 -I DM_ARM/inc DM_ARM/tools/compare_cs.cpp DM_ARM/src/GravityComp.cpp -o /tmp/compare_cs
+//   g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I DM_ARM/inc DM_ARM/tools/compare_cs.cpp DM_ARM/src/GravityComp.cpp -o /tmp/compare_cs
 //   /tmp/compare_cs
 //
 // 前提：main.cpp 的 can0_rx_callback 已经把 g_arm 写成 cs.c 的 fk_motor_angle，

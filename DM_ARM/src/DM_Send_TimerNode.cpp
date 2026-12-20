@@ -1,4 +1,5 @@
-#include "DM_TimerNodes.hpp"
+#include "DM_Send_TimerNode.hpp"
+#include "ArmState.hpp"
 #include "Rtutil.hpp"
 
 #include <atomic>
@@ -44,7 +45,32 @@ void DM_Send_TimerNode::sender_loop()
     while (running_.load(std::memory_order_acquire))
     {
         tick.wait_next();
-        if (dms_[i] && dms_[i]->DM_FD_MIT(0.f, 0.f, 0.f, 0.f,
+        const std::size_t idx_n = g_arm_tar_pos.idx();
+        const bool idx_ok   = idx_n < g_arm_tar_pos.len();     // 轨迹点存在
+        const bool vel_ok   = idx_ok && g_arm_tar_pos.vel_ready(idx_n);
+        const bool pd_en    = g_arm_pd.get_en(i);             // PD 使能保护
+
+        std::array<float, JOINT_NUM> kp_now{};
+        std::array<float, JOINT_NUM> kd_now{};
+        g_arm_pd.snapshot_kp(kp_now);
+        g_arm_pd.snapshot_kd(kd_now);
+
+        std::array<float, JOINT_NUM> p_tar{};
+        std::array<float, JOINT_NUM> d_tar{};
+        if (idx_ok)
+        {
+            g_arm_tar_pos[idx_n].snapshot(p_tar);
+            if (vel_ok)
+                g_arm_tar_pos.snapshot_vel(idx_n, d_tar);
+        }
+
+        // PD 使能保护：未使能或轨迹无效时 kp/kd 强制为 0
+        const float kp = (idx_ok && pd_en) ? kp_now[i] : 0.0f;
+        const float kd = (idx_ok && pd_en) ? kd_now[i] : 0.0f;
+
+        // DM_FD_MIT 参数顺序：pos, vel, kp, kd, torq
+        if (dms_[i] && dms_[i]->DM_FD_MIT(p_tar[i], d_tar[i],
+                                          kp, kd,
                                           g_arm_torque.get(i)) != DM_OK)
             fail_cnt_[i].fetch_add(1, std::memory_order_relaxed);
 

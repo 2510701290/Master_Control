@@ -6,7 +6,7 @@ DM_ARM 的离线工具集：参数生成、真机标定、与 Pinocchio 对拍�
 ## 编译约定（所有 C++ 工具通用）
 
 ```bash
-g++ -O2 -std=c++17 -I inc <需要的 src 源文件> tools/xxx.cpp -o /tmp/xxx
+g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I inc <需要的 src 源文件> tools/xxx.cpp -o /tmp/xxx
 ```
 
 每个工具头注释里都写了确切命令，照抄即可。
@@ -43,12 +43,12 @@ g++ -O2 -std=c++17 -I inc <需要的 src 源文件> tools/xxx.cpp -o /tmp/xxx
 ### 单点查询（标定第一手依据）
 - **gravity_pose.cpp** — 给 6 个关节侧角度，打印每关节重力矩（含电机侧下发值）。
   ```bash
-  g++ -O2 -std=c++17 -I inc src/GravityComp.cpp tools/gravity_pose.cpp -o /tmp/gravity_pose
+  g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I inc src/GravityComp.cpp tools/gravity_pose.cpp -o /tmp/gravity_pose
   /tmp/gravity_pose q1 q2 q3 q4 q5 q6
   ```
 - **dynamics_pose.cpp** — 给 6×(q, qd, qdd)，打印完整逆动力学（RNEA）电机侧力矩。
   ```bash
-  g++ -O2 -std=c++17 -I inc src/DynamicsComp.cpp tools/dynamics_pose.cpp -o /tmp/dynamics_pose
+  g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I inc src/DynamicsComp.cpp tools/dynamics_pose.cpp -o /tmp/dynamics_pose
   /tmp/dynamics_pose q1..q6 qd1..qd6 qdd1..qdd6
   ```
 
@@ -56,14 +56,14 @@ g++ -O2 -std=c++17 -I inc <需要的 src 源文件> tools/xxx.cpp -o /tmp/xxx
 - **test_gravity.py** + **test_gravity.cpp** — GravityComp vs Pinocchio rnea 重力项。
   - `test_gravity.cpp`：stdin 对拍 + 静止自检，由 Python 驱动。
   - `python3 tools/test_gravity.py`：造 200 样本喂 C++，判误差 <1e-3 N·m。
-  - ⚠️ 本脚本**不知道 MASS_SCALE**（直接读 URDF 原质量），而 ArmParams.hpp 里 J2 已被 ×1.6347，
-    所以现在跑会报 ~1.5 N·m 误差——这是脚本过期，不是 GravityComp 有 bug。
+  - 脚本会按 `gen_arm_params.py` 的 `MASS_SCALE`（J2 ×1.6347）把质量/惯量写回 Pinocchio，
+    与实际 `ArmParams.hpp` 一致；对拍误差约 1e-6 N·m。
 - **test_dynamics.py** + **test_dynamics.cpp** — DynamicsComp vs Pinocchio (rnea − gravity)。
   - `test_dynamics.cpp` 无参运行 = 静止自检（纯动态项静止应全 0）。
   - `python3 tools/test_dynamics.py`：300 样本对拍，参考 = pin.rnea − pin.computeGeneralizedGravity，误差 ~1e-6 N·m。
 - **compare_cs.cpp** — 对比固件 `cs.c` 手调的重力补偿公式 vs GravityComp，单关节整圈扫描比幅值/零点平移/同号率。
   ```bash
-  g++ -O2 -std=c++17 -I inc tools/compare_cs.cpp src/GravityComp.cpp -o /tmp/compare_cs
+  g++ -O2 -std=c++17 $(pkg-config --cflags eigen3) -I inc tools/compare_cs.cpp src/GravityComp.cpp -o /tmp/compare_cs
   /tmp/compare_cs
   ```
 
@@ -72,7 +72,7 @@ g++ -O2 -std=c++17 -I inc <需要的 src 源文件> tools/xxx.cpp -o /tmp/xxx
 - **analyze_cmd.py** — 看静止时段 cmd 的原始序列和抖动模式（模拟速度低通 + 门控）。
 - **analyze_gate.py** — 模拟速度低通+门控，把静止 cmd 抖动分解成重力项 vs 动态项。
   ```bash
-  python3 tools/analyze_jitter.py /home/hjq/Master_Control/log/dm_arm_xxx.csv
+  python3 tools/analyze_jitter.py /home/rm/Desktop/Master_Control/log/dm_arm_xxx.csv
   ```
   这些脚本内置了旧的门控参数（enter=0.03/exit=0.08），参数改了记得同步。
 

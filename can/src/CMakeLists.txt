@@ -3,3 +3,4 @@
 
 add_subdirectory(protocol)
 add_subdirectory(DM_Motor)
+add_subdirectory(RM_Motor)

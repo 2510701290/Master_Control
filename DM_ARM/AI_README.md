@@ -36,7 +36,11 @@ ROS2 + 达妙(DM)电机的**六轴机械臂力矩控制器**。核心是重力�
 inc/  ArmParams.hpp         # 自动生成，勿手改（gen_arm_params.py 生成）
       GravityComp.hpp/.cpp  # 重力补偿：雅可比几何法 τ=(a×g)·(S−M·p)
       DynamicsComp.hpp/.cpp # 动态补偿：RNEA，纯动态项 M q̈ + C q̇（不含重力）
-      DM_TimerNodes.hpp     # ArmState(g_arm)/Arm_Torque(g_arm_torque)/节点声明
+      ArmState.hpp          # JOINT_NUM/DmArray/ArmState(g_arm)/Arm_Torque(g_arm_torque)
+      DM_Send_TimerNode.hpp       # 发送节点声明
+      DM_Start_TimerNode.hpp      # 上电初始化节点声明
+      DM_Watch_Dog_TimerNode.hpp  # 看门狗节点声明
+      DM_Arm_Cal_Node.hpp         # 1kHz 补偿计算节点声明
       Key.hpp               # 键盘使能（Cal_En/G_En 开关）
       Rtutil.hpp            # PeriodicLoop / RT 线程封装
 src/  main.cpp              # CAN 配置、6 台电机、can0_rx_callback（写 g_arm）
@@ -96,13 +100,13 @@ kTorqueScale = {1, -1, 1.5, -1, -1, 1}           # 传动比 / 轴反向
 3. **不要手算 7 关节运动学**——正运动学符号极易错，一切以 `gravity_pose` / `dynamics_pose` 实际输出为准。
 4. **惯性项全增益不可行**：从 12 位量化的速度差分估计加速度，滤波滞后会把前馈变成负阻尼，臂会自激（极限环）。无阻尼方案下只能压低/关掉惯性增益，或减小滞后。
 5. **科氏项全补反直觉**：猛推时 C q̇ 随速度平方暴涨，100% 抵消后手臂走向不符合人手预期，且饱和在 ±5 限幅。
-6. `test_gravity.py` 不知道 `MASS_SCALE`（J2 ×1.6347），跑它会报 ~1.5 N·m 误差——脚本过期，非 bug。
+6. `test_gravity.py` 已修复（2026-12-19）：脚本会把 `MASS_SCALE`（J2 ×1.6347）写回 Pinocchio，对拍误差 ~1e-6 N·m。
 7. `DM_Watch_Dog` 异常分支里 `g_arm_torque.zero()` 会突然卸力（TODO：改成斜坡衰减，当前未处理）。
 
 ## 验证方法
 - 重力标定：`tools/gravity_pose.cpp`（单点算重力，标定第一手依据）+ 真机摆姿态比对保持力矩。
 - 动态验证：`tools/test_dynamics.py`（Pinocchio rnea−gravity 对拍，~1e-6 N·m）。
-- 日志：`A_Record.cpp` 200Hz 写 `/home/hjq/Master_Control/log/dm_arm_*.csv`，`user_py/record.py` 看。
+- 日志：`A_Record.cpp` 200Hz 写 `/home/rm/Desktop/Master_Control/log/dm_arm_*.csv`，`user_py/record.py` 看。
 - 关节标定历史：J2 质量 `MASS_SCALE=1.6347`（补 URDF 漏掉的电机/减速器质量，实测 +5.0 vs 模型 +3.79）。
 
 ## 环境杂项

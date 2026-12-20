@@ -15,7 +15,7 @@ static std::string make_log_path()
     localtime_r(&t, &tm);
     char buf[96];
     std::strftime(buf, sizeof(buf),
-                  "/home/hjq/Master_Control/log/dm_arm_%Y%m%d_%H%M%S.csv", &tm);
+                  "/home/rm/Desktop/Master_Control/log/dm_arm_%Y%m%d_%H%M%S.csv", &tm);
     return buf;
 }
 
@@ -25,7 +25,7 @@ Record_Node::Record_Node(const DmArray &dms, std::string path)
       path_(path.empty() ? make_log_path() : std::move(path))
 {
     std::error_code ec;
-    std::filesystem::create_directories("/home/hjq/Master_Control/log", ec);
+    std::filesystem::create_directories("/home/rm/Desktop/Master_Control/log", ec);
 
     ofs_.open(path_, std::ios::out | std::ios::trunc);
     if (!ofs_.is_open())

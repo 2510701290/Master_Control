@@ -1,6 +1,8 @@
 #include "GravityComp.hpp"
 #include "ArmParams.hpp"
 
+#include <Eigen/Geometry>
+
 #include <cmath>
 
 namespace arm {
@@ -8,41 +10,18 @@ namespace {
 
 constexpr int kN = arm_params::kJoint;   // 7（6 受控 + 1 从动）
 
-// ── 3×3 小工具（行主序，9 个 double 平铺，避免任何堆分配）──────────────
-inline void mul33(const double A[9], const double B[9], double C[9]) noexcept
+inline Eigen::Vector3d to_vec3(const double v[3]) noexcept
 {
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            C[3 * i + j] = A[3 * i + 0] * B[0 + j] + A[3 * i + 1] * B[3 + j] + A[3 * i + 2] * B[6 + j];
-}
-
-inline void mulv(const double R[9], const double v[3], double out[3]) noexcept
-{
-    out[0] = R[0] * v[0] + R[1] * v[1] + R[2] * v[2];
-    out[1] = R[3] * v[0] + R[4] * v[1] + R[5] * v[2];
-    out[2] = R[6] * v[0] + R[7] * v[1] + R[8] * v[2];
-}
-
-// 罗德里格斯：绕单位轴 a 旋转 q（右手）
-inline void rot_axis(const double a[3], double q, double R[9]) noexcept
-{
-    const double c = std::cos(q), s = std::sin(q), t = 1.0 - c;
-    const double x = a[0], y = a[1], z = a[2];
-    R[0] = t * x * x + c;     R[1] = t * x * y - s * z;  R[2] = t * x * z + s * y;
-    R[3] = t * x * y + s * z; R[4] = t * y * y + c;      R[5] = t * y * z - s * x;
-    R[6] = t * x * z - s * y; R[7] = t * y * z + s * x;  R[8] = t * z * z + c;
+    return Eigen::Vector3d(v[0], v[1], v[2]);
 }
 
 // URDF 的 rpy = 固定轴 XYZ 欧拉角：R = Rz(yaw) · Ry(pitch) · Rx(roll)
-inline void rpy_to_mat(const double rpy[3], double R[9]) noexcept
+inline Eigen::Matrix3d rpy_to_mat(const double rpy[3]) noexcept
 {
-    const double cr = std::cos(rpy[0]), sr = std::sin(rpy[0]);
-    const double cp = std::cos(rpy[1]), sp = std::sin(rpy[1]);
-    const double cy = std::cos(rpy[2]), sy = std::sin(rpy[2]);
-
-    R[0] = cy * cp; R[1] = cy * sp * sr - sy * cr; R[2] = cy * sp * cr + sy * sr;
-    R[3] = sy * cp; R[4] = sy * sp * sr + cy * cr; R[5] = sy * sp * cr - cy * sr;
-    R[6] = -sp;     R[7] = cp * sr;                R[8] = cp * cr;
+    return (Eigen::AngleAxisd(rpy[2], Eigen::Vector3d::UnitZ())
+          * Eigen::AngleAxisd(rpy[1], Eigen::Vector3d::UnitY())
+          * Eigen::AngleAxisd(rpy[0], Eigen::Vector3d::UnitX()))
+        .toRotationMatrix();
 }
 
 } // namespace
@@ -53,7 +32,7 @@ GravityComp::GravityComp() noexcept
     static_assert(arm_params::kMotor == 6, "电机数变了，接口的 6 也要跟着改");
 
     for (int j = 0; j < kN; ++j)
-        rpy_to_mat(arm_params::kJoints[j].rpy, r_rpy_[j]);
+        r_rpy_[j] = rpy_to_mat(arm_params::kJoints[j].rpy);
 }
 
 bool GravityComp::solve(const float q_motor[kMotor], double q_joint[7], double tau_joint[7]) noexcept
@@ -75,47 +54,41 @@ bool GravityComp::solve(const float q_motor[kMotor], double q_joint[7], double t
         arm_params::kMimicMult * q_joint[arm_params::kMimicJoint] + arm_params::kMimicOffset;
 
     // ── 2. 正运动学：关节原点 p / 轴 a / 子连杆姿态 r / 质心 c ──────────
-    double t[3];
     for (int j = 0; j < kN; ++j)
     {
         const auto &J = arm_params::kJoints[j];
         const int par = J.parent;
 
         // 父连杆系的位姿；根关节挂在 base_link（世界系）上
-        const double *Rp = (par < 0) ? nullptr : r_[par];
-        const double *pp = (par < 0) ? nullptr : p_[par];
+        const Eigen::Matrix3d *Rp = (par < 0) ? nullptr : &r_[par];
+        const Eigen::Vector3d *pp = (par < 0) ? nullptr : &p_[par];
 
         // p_j = p_父 + R_父 · xyz
-        if (Rp) mulv(Rp, J.xyz, t); else { t[0] = J.xyz[0]; t[1] = J.xyz[1]; t[2] = J.xyz[2]; }
-        for (int k = 0; k < 3; ++k)
-            p_[j][k] = (pp ? pp[k] : 0.0) + t[k];
+        const Eigen::Vector3d xyz = to_vec3(J.xyz);
+        p_[j] = (pp ? *pp : Eigen::Vector3d::Zero())
+              + (Rp ? (*Rp * xyz) : xyz);
 
         // R_jointframe = R_父 · R_rpy
-        double Rjf[9];
-        if (Rp) mul33(Rp, r_rpy_[j], Rjf);
-        else    for (int k = 0; k < 9; ++k) Rjf[k] = r_rpy_[j][k];
+        const Eigen::Matrix3d Rjf = Rp ? (*Rp * r_rpy_[j]) : r_rpy_[j];
 
         // 轴在世界系里的方向（绕自身轴转，方向不变）
-        mulv(Rjf, J.axis, a_[j]);
+        const Eigen::Vector3d axis = to_vec3(J.axis);
+        a_[j] = Rjf * axis;
 
         // 子连杆姿态 = R_jointframe · Rot(axis, q_j)
-        double Rq[9];
-        rot_axis(J.axis, q_joint[j], Rq);
-        mul33(Rjf, Rq, r_[j]);
+        const Eigen::Matrix3d Rq =
+            Eigen::AngleAxisd(q_joint[j], axis).toRotationMatrix();
+        r_[j] = Rjf * Rq;
 
         // 质心 = p_j + R_child · com
-        mulv(r_[j], J.com, t);
-        for (int k = 0; k < 3; ++k)
-            c_[j][k] = p_[j][k] + t[k];
+        c_[j] = p_[j] + r_[j] * to_vec3(J.com);
     }
 
     // ── 3. 子树质量矩：自下而上累加（表里父关节一定排在子关节前）────────
     for (int j = 0; j < kN; ++j)
     {
-        const double mj = arm_params::kJoints[j].mass;
-        m_[j] = mj;
-        for (int k = 0; k < 3; ++k)
-            s_[j][k] = mj * c_[j][k];
+        m_[j] = arm_params::kJoints[j].mass;
+        s_[j] = m_[j] * c_[j];
     }
     for (int j = kN - 1; j > 0; --j)
     {
@@ -123,28 +96,15 @@ bool GravityComp::solve(const float q_motor[kMotor], double q_joint[7], double t
         if (par < 0)
             continue;
         m_[par] += m_[j];
-        for (int k = 0; k < 3; ++k)
-            s_[par][k] += s_[j][k];
+        s_[par] += s_[j];
     }
 
     // ── 4. τ_i = (a_i × g) · (S_i − M_i · p_i) ────────────────────────
-    const double gx = arm_params::kGravity[0];
-    const double gy = arm_params::kGravity[1];
-    const double gz = arm_params::kGravity[2];
-
+    const Eigen::Vector3d g = to_vec3(arm_params::kGravity);
     for (int j = 0; j < kN; ++j)
     {
-        const double ax = a_[j][0], ay = a_[j][1], az = a_[j][2];
-        // a × g
-        const double cx = ay * gz - az * gy;
-        const double cy = az * gx - ax * gz;
-        const double cz = ax * gy - ay * gx;
-
-        const double dx = s_[j][0] - m_[j] * p_[j][0];
-        const double dy = s_[j][1] - m_[j] * p_[j][1];
-        const double dz = s_[j][2] - m_[j] * p_[j][2];
-
-        tau_joint[j] = cx * dx + cy * dy + cz * dz;
+        const Eigen::Vector3d d = s_[j] - m_[j] * p_[j];
+        tau_joint[j] = a_[j].cross(g).dot(d);
     }
 
     // ── 5. 四连杆投影：从动件的重力矩折回驱动它的关节 ──────────────────
@@ -194,7 +154,7 @@ void GravityComp::debug(const float q_motor[kMotor], double q_joint[7], double t
     }
     if (s)
         for (int j = 0; j < kN; ++j)
-            s[j] = std::sqrt(s_[j][0] * s_[j][0] + s_[j][1] * s_[j][1] + s_[j][2] * s_[j][2]);
+            s[j] = s_[j].norm();
     if (m)
         for (int j = 0; j < kN; ++j)
             m[j] = m_[j];
